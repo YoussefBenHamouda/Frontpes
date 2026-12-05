@@ -17,7 +17,7 @@ export function NodeHoverCard({ node, leftPct, topPct }: NodeHoverCardProps) {
   return (
     <div
       role="tooltip"
-      className="pointer-events-none absolute z-10 w-64 -translate-x-1/2 -translate-y-full animate-fade-in rounded-xl border border-line bg-surface p-3 text-sm shadow-raised"
+      className="pointer-events-none absolute z-10 w-64 -translate-x-1/2 -translate-y-full animate-fade-in rounded-xl p-3 text-sm surface-glass"
       style={{ left: `${clampedLeft.toString()}%`, top: `calc(${topPct.toString()}% - 10px)` }}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -27,17 +27,17 @@ export function NodeHoverCard({ node, leftPct, topPct }: NodeHoverCardProps) {
       {node.level === 'house' ? (
         <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-ink-muted">
           <dt>{t('grid.activePower')}</dt>
-          <dd className="text-right font-medium tabular-nums text-ink">
+          <dd className="text-right font-medium numeric text-ink">
             {node.telemetry.activePowerKw === null ? t('common.noData') : t('unit.kwValue', { value: fmt.number(node.telemetry.activePowerKw, 2) })}
           </dd>
           <dt>{t('grid.voltage')}</dt>
-          <dd className="text-right font-medium tabular-nums text-ink">
+          <dd className="text-right font-medium numeric text-ink">
             {node.telemetry.voltageV === null ? t('common.noData') : t('unit.voltValue', { value: fmt.number(node.telemetry.voltageV, 0) })}
           </dd>
           {node.isProsumer && (
             <>
               <dt>{t('grid.exportNow')}</dt>
-              <dd className="text-right font-medium tabular-nums text-ink">
+              <dd className="text-right font-medium numeric text-ink">
                 {node.telemetry.exportPowerKw === null ? t('common.noData') : t('unit.kwValue', { value: fmt.number(node.telemetry.exportPowerKw, 2) })}
               </dd>
             </>
@@ -55,7 +55,7 @@ export function NodeHoverCard({ node, leftPct, topPct }: NodeHoverCardProps) {
               return (
                 <li key={state} data-tone={state} className="tone-badge">
                   <Icon aria-hidden="true" className="size-3.5" />
-                  <span className="tabular-nums">{node.stateCounts[state]}</span>
+                  <span className="numeric">{node.stateCounts[state]}</span>
                   <span className="sr-only">{t(`nodeState.${state}`)}</span>
                 </li>
               );

@@ -56,7 +56,7 @@ function IncidentRow({ incident, request, onOpen }: { readonly incident: Inciden
         </div>
         <div className="hidden shrink-0 text-right sm:block">
           <p className="text-xs text-ink-muted">{t('incident.aiConfidence')}</p>
-          <p className="font-semibold tabular-nums text-ink">{fmt.percent(incident.ai.confidence * 100, 0)}</p>
+          <p className="font-semibold numeric text-ink">{fmt.percent(incident.ai.confidence * 100, 0)}</p>
         </div>
         <ChevronRight aria-hidden="true" className="mt-1 size-5 shrink-0 text-ink-subtle" />
       </button>
@@ -144,7 +144,7 @@ export function IncidentsPage({ navigate }: PageProps) {
         ).map(([key, value, tone]) => (
           <div key={key} className="card flex items-center justify-between gap-2 px-4 py-3">
             <dt className="text-sm text-ink-muted">{t(key)}</dt>
-            <dd data-tone={tone} className="tone-text text-2xl font-semibold tabular-nums">
+            <dd data-tone={tone} className="tone-text text-2xl font-semibold numeric">
               {value}
             </dd>
           </div>
@@ -152,7 +152,7 @@ export function IncidentsPage({ navigate }: PageProps) {
       </dl>
 
       <Card bodyClassName="p-0">
-        <div className="flex flex-col gap-3 border-b border-line p-4 sm:p-5">
+        <div className="flex flex-col gap-3 border-b border-line-subtle p-4 sm:p-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <Segmented
               ariaLabel={t('incidents.statusFilter')}
@@ -207,7 +207,7 @@ export function IncidentsPage({ navigate }: PageProps) {
             filtered.length === 0 ? (
               <EmptyState icon={ClipboardList} title={t('incidents.emptyTitle')} description={t('incidents.emptyBody')} />
             ) : (
-              <ul className="divide-y divide-line" aria-label={t('incidents.listAria', { count: filtered.length })}>
+              <ul className="divide-y divide-line-subtle" aria-label={t('incidents.listAria', { count: filtered.length })}>
                 {filtered.map((incident) => (
                   <IncidentRow
                     key={incident.id}

@@ -65,13 +65,13 @@ export function MonitoringPage(_props: PageProps) {
                       <dl className="grid grid-cols-2 gap-3 text-sm">
                         <div>
                           <dt className="text-xs text-ink-muted">{t('monitoring.latency')}</dt>
-                          <dd className="font-semibold tabular-nums text-ink">
+                          <dd className="font-semibold numeric text-ink">
                             {service.latencyP95Ms === null ? t('common.noData') : t('unit.msValue', { value: fmt.number(service.latencyP95Ms, 0) })}
                           </dd>
                         </div>
                         <div>
                           <dt className="text-xs text-ink-muted">{t('monitoring.uptime')}</dt>
-                          <dd className="font-semibold tabular-nums text-ink">
+                          <dd className="font-semibold numeric text-ink">
                             {service.uptime30dPct === null ? t('common.noData') : fmt.percent(service.uptime30dPct, 2)}
                           </dd>
                         </div>

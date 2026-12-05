@@ -58,7 +58,7 @@ export function GridLegend({ counts }: { readonly counts: NodeStateCounts }) {
                   <span className="block truncate text-xs text-ink-subtle">{t(`nodeState.${state}.hint`)}</span>
                 </span>
               </span>
-              <span className="text-sm font-semibold tabular-nums text-ink">{counts[state]}</span>
+              <span className="text-sm font-semibold numeric text-ink">{counts[state]}</span>
             </li>
           );
         })}
@@ -99,7 +99,7 @@ export function GridStatsBar({ aggregate, name }: { readonly aggregate: AreaAggr
                   <Icon aria-hidden="true" className="size-3.5" />
                   {item.label}
                 </dt>
-                <dd className="mt-0.5 break-words text-base font-semibold tabular-nums text-ink">{item.value}</dd>
+                <dd className="mt-0.5 break-words text-base font-semibold numeric text-ink">{item.value}</dd>
               </div>
             );
           })}
@@ -124,7 +124,7 @@ export function GridListView({
   const { t, fmt } = useT();
   const children = focus.childIds.map((id) => snapshot.nodes[id]).filter((node): node is GridNode => node !== undefined);
   return (
-    <ul className="divide-y divide-line" aria-label={t('grid.listAria')}>
+    <ul className="divide-y divide-line-subtle" aria-label={t('grid.listAria')}>
       {children.map((node) => (
         <li key={node.id}>
           <button

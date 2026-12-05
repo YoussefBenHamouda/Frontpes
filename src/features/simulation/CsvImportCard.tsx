@@ -175,17 +175,17 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
                         <th scope="col" className="px-3 py-2 text-right font-semibold">{t('csv.col.export')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-line">
+                    <tbody className="divide-y divide-line-subtle">
                       {report.accepted.slice(0, PREVIEW_ROWS).map((row) => (
                         <tr key={row.line}>
-                          <td className="px-3 py-2 tabular-nums text-ink-muted">{row.line}</td>
+                          <td className="px-3 py-2 numeric text-ink-muted">{row.line}</td>
                           <td className="px-3 py-2 font-mono text-xs text-ink">{row.meterId}</td>
                           <td className="px-3 py-2 text-ink">{row.houseId}</td>
                           <td className="whitespace-nowrap px-3 py-2 text-ink">{fmt.dateTime(row.timestamp)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink">{fmt.number(row.activePowerKw, 2)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink">{fmt.number(row.energyKwh, 2)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink">{fmt.number(row.voltageV, 1)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink">{row.exportKw === null ? '—' : fmt.number(row.exportKw, 2)}</td>
+                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.activePowerKw, 2)}</td>
+                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.energyKwh, 2)}</td>
+                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.voltageV, 1)}</td>
+                          <td className="px-3 py-2 text-right numeric text-ink">{row.exportKw === null ? '—' : fmt.number(row.exportKw, 2)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -237,7 +237,7 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
           {(datasets.data ?? []).length === 0 ? (
             <p className="text-sm text-ink-muted">{t('csv.noDatasets')}</p>
           ) : (
-            <ul className="divide-y divide-line rounded-lg border border-line">
+            <ul className="divide-y divide-line-subtle rounded-lg border border-line">
               {(datasets.data ?? []).map((dataset) => (
                 <li key={dataset.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                   <div className="min-w-0">

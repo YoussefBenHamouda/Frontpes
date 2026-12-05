@@ -36,7 +36,7 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
                 <p className="mt-1 text-xs text-ink-muted">{step === undefined ? t('common.noData') : loc(step.detail)}</p>
                 <dl className="mt-3 grid grid-cols-2 gap-1 text-xs">
                   <dt className="text-ink-muted">{t('pipeline.duration')}</dt>
-                  <dd className="text-right font-semibold tabular-nums text-ink">
+                  <dd className="text-right font-semibold numeric text-ink">
                     {step?.durationMs === null || step?.durationMs === undefined ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}
                   </dd>
                   <dt className="text-ink-muted">{t('pipeline.version')}</dt>
@@ -60,7 +60,7 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
               <span className="h-2.5 rounded-full bg-surface-sunken" aria-hidden="true">
                 <span className="block h-full rounded-full bg-primary" style={{ width: `${(((step.durationMs ?? 0) / maxDuration) * 100).toString()}%` }} />
               </span>
-              <span className="text-right font-semibold tabular-nums text-ink">{step.durationMs === null ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}</span>
+              <span className="text-right font-semibold numeric text-ink">{step.durationMs === null ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}</span>
             </li>
           ))}
         </ul>

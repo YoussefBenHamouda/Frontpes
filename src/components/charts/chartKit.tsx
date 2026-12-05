@@ -14,6 +14,8 @@ export const CHART_COLORS = {
   axis: 'var(--chart-axis)',
   cursor: 'var(--chart-cursor)',
   peak: 'var(--st-anomaly-fill)',
+  previous: 'var(--chart-previous)',
+  selection: 'var(--chart-selection)',
   simulated: 'var(--pv-simulated-ink)',
 } as const;
 

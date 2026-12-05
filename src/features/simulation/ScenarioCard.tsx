@@ -76,7 +76,7 @@ export function ScenarioCard({
         {(triggered.data ?? []).length === 0 ? (
           <p className="text-sm text-ink-muted">{t('scenario.none')}</p>
         ) : (
-          <ul className="divide-y divide-line rounded-lg border border-line">
+          <ul className="divide-y divide-line-subtle rounded-lg border border-line">
             {(triggered.data ?? []).map((item) => {
               const def = scenarios.data?.find((s) => s.id === item.scenarioId);
               return (

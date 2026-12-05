@@ -18,7 +18,7 @@ function Row({ label, value }: { readonly label: string; readonly value: string 
   return (
     <div className="flex items-center justify-between gap-4 py-2">
       <dt className="text-sm text-ink-muted">{label}</dt>
-      <dd className="text-sm font-semibold tabular-nums text-ink">{value}</dd>
+      <dd className="text-sm font-semibold numeric text-ink">{value}</dd>
     </div>
   );
 }
@@ -83,7 +83,7 @@ export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: Hous
                 })}
               </InlineAlert>
             ) : null}
-            <dl className="divide-y divide-line">
+            <dl className="divide-y divide-line-subtle">
               <Row label={t('grid.meterId')} value={tel.meterId} />
               <Row label={t('grid.activePower')} value={value(tel.activePowerKw, 'unit.kwValue', 2)} />
               <Row label={t('grid.voltage')} value={value(tel.voltageV, 'unit.voltValue', 1)} />
@@ -106,7 +106,7 @@ export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: Hous
                 </h3>
                 <ProvenanceBadge provenance="simulated" />
               </div>
-              <dl className="divide-y divide-line">
+              <dl className="divide-y divide-line-subtle">
                 <Row label={t('grid.timestamp')} value={fmt.dateTime(latestImported.timestamp)} />
                 <Row label={t('grid.activePower')} value={value(latestImported.activePowerKw, 'unit.kwValue', 2)} />
                 <Row label={t('grid.voltage')} value={value(latestImported.voltageV, 'unit.voltValue', 1)} />

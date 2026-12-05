@@ -225,7 +225,7 @@ export function GraphCanvas({ snapshot, focus, mode, onDrill, onOpenHouse, onGoU
 
       <div
         className={cn(
-          'flex gap-1 rounded-xl border border-line bg-surface/90 p-1 shadow-card backdrop-blur',
+          'flex gap-1 rounded-xl p-1 surface-glass',
           mode === 'radial' ? 'absolute right-2 top-2 flex-col' : 'ml-auto mt-2 w-fit',
         )}
       >

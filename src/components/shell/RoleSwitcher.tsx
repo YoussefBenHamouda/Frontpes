@@ -59,7 +59,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
         onClick={() => setOpen((value) => !value)}
         className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface py-1 pl-1 pr-2 text-left transition-colors hover:border-line-strong focus-ring max-md:min-h-11"
       >
-        <span aria-hidden="true" className="inline-flex size-8 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">
+        <span aria-hidden="true" data-role={currentUser.role} className="role-orb role-orb-sm">
           {currentUser.initials}
         </span>
         <span className="hidden min-w-0 leading-tight xl:block">
@@ -105,7 +105,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
                   active ? 'bg-primary-soft' : 'hover:bg-surface-muted',
                 )}
               >
-                <span aria-hidden="true" className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-muted text-xs font-semibold text-ink">
+                <span aria-hidden="true" data-role={user.role} className="role-orb role-orb-sm">
                   {user.initials}
                 </span>
                 <span className="min-w-0 flex-1 leading-tight">

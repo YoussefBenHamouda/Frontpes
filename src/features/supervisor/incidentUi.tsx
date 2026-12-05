@@ -41,7 +41,7 @@ export function ConfidenceGauge({ value }: { readonly value: number }) {
           strokeDasharray={`${pct.toString()} 100`}
         />
       </svg>
-      <p className="-mt-8 text-2xl font-semibold tabular-nums text-ink">{fmt.percent(pct, 0)}</p>
+      <p className="-mt-8 text-2xl font-semibold numeric text-ink">{fmt.percent(pct, 0)}</p>
       <p className="mt-0.5 text-xs font-medium text-ink-muted">{t(`incident.confidenceBand.${band}`)}</p>
     </div>
   );

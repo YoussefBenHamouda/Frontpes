@@ -41,7 +41,7 @@ export function AuditPage(_props: PageProps) {
     <div className="space-y-5">
       <PageHeader title={t('audit.title')} description={t('audit.description')} />
       <Card bodyClassName="p-0">
-        <div className="flex flex-col gap-3 border-b border-line p-4 sm:p-5 lg:flex-row lg:items-center">
+        <div className="flex flex-col gap-3 border-b border-line-subtle p-4 sm:p-5 lg:flex-row lg:items-center">
           <div className="relative flex-1">
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
             <TextInput value={query} onChange={setQuery} type="search" ariaLabel={t('audit.search')} placeholder={t('audit.search')} className="pl-9" />
@@ -74,7 +74,7 @@ export function AuditPage(_props: PageProps) {
                   <table className="w-full text-left text-sm">
                     <caption className="sr-only">{t('audit.title')}</caption>
                     <thead>
-                      <tr className="border-b border-line text-xs uppercase tracking-wide text-ink-subtle">
+                      <tr className="border-b border-line-subtle text-xs uppercase tracking-wide text-ink-subtle">
                         <th scope="col" className="px-5 py-3 font-semibold">{t('audit.col.timestamp')}</th>
                         <th scope="col" className="px-3 py-3 font-semibold">{t('audit.col.actor')}</th>
                         <th scope="col" className="px-3 py-3 font-semibold">{t('audit.col.action')}</th>
@@ -82,10 +82,10 @@ export function AuditPage(_props: PageProps) {
                         <th scope="col" className="px-5 py-3 font-semibold">{t('audit.col.comment')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-line">
+                    <tbody className="divide-y divide-line-subtle">
                       {entries.map((entry) => (
                         <tr key={entry.id} className="align-top hover:bg-surface-muted">
-                          <td className="whitespace-nowrap px-5 py-3 tabular-nums text-ink-muted">
+                          <td className="whitespace-nowrap px-5 py-3 numeric text-ink-muted">
                             <time dateTime={entry.timestamp}>{fmt.dateTime(entry.timestamp)}</time>
                           </td>
                           <td className="px-3 py-3">
@@ -102,12 +102,12 @@ export function AuditPage(_props: PageProps) {
                     </tbody>
                   </table>
                 </div>
-                <ul className="divide-y divide-line md:hidden">
+                <ul className="divide-y divide-line-subtle md:hidden">
                   {entries.map((entry) => (
                     <li key={entry.id} className="px-4 py-3.5">
                       <div className="flex items-start justify-between gap-3">
                         <p className="font-medium text-ink">{t(`auditAction.${entry.action}`)}</p>
-                        <time dateTime={entry.timestamp} className="shrink-0 text-xs tabular-nums text-ink-muted">
+                        <time dateTime={entry.timestamp} className="shrink-0 text-xs numeric text-ink-muted">
                           {fmt.dateTime(entry.timestamp)}
                         </time>
                       </div>

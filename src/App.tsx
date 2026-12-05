@@ -32,11 +32,11 @@ function Page({ section, param, ...props }: PageProps & { readonly section: AppS
     case 'home':
       return <ClientHome {...props} />;
     case 'consumption':
-      return <ConsumptionPage {...props} />;
+      return <ConsumptionPage {...props} viewParam={param} />;
     case 'advisor':
       return <GreenAdvisorPage {...props} />;
     case 'assistance':
-      return <AssistancePage {...props} />;
+      return <AssistancePage {...props} requestParam={param} />;
     case 'report':
       return <EnergyReportPage {...props} />;
     case 'grid':
@@ -81,7 +81,7 @@ function AuthenticatedApp({ userId }: { readonly userId: DemoUserId }) {
         const section = route.section as AppSection;
         const navigate = (next: AppSection, param: string | null = null) => navigateHash(next, param);
         return (
-          <AppShell user={user} section={section} onNavigate={(next) => navigate(next)}>
+          <AppShell user={user} section={section} onNavigate={(next, param) => navigate(next, param ?? null)}>
             <Page key={`${user.id}:${scrollKey}`} user={user} navigate={navigate} section={section} param={route.param} />
           </AppShell>
         );

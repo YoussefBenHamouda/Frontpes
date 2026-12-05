@@ -1,0 +1,74 @@
+- generic [active] [ref=e1]:
+  - generic [ref=e443]:
+    - main [ref=e444]:
+      - generic [ref=e445]:
+        - generic [ref=e450]:
+          - paragraph [ref=e451]: EnergyMind
+          - paragraph [ref=e452]: STEG · Smart grid & energy monitoring
+        - generic [ref=e453]:
+          - group "Language" [ref=e454]:
+            - button "EN" [pressed] [ref=e455] [cursor=pointer]
+            - button "FR" [ref=e456] [cursor=pointer]
+          - button "Switch to light mode" [ref=e457] [cursor=pointer]
+      - generic [ref=e464]:
+        - generic [ref=e465]:
+          - heading "See the grid clearly. Act with confidence." [level=1] [ref=e466]
+          - paragraph [ref=e467]: Household consumption, grid health and AI-assisted incident triage in one place — with every AI suggestion reviewed by a person.
+        - region "Choose a demo account" [ref=e468]:
+          - generic [ref=e469]:
+            - generic [ref=e470]:
+              - heading "Choose a demo account" [level=2] [ref=e471]
+              - paragraph [ref=e472]: Each account opens a different portal. You can switch at any time from the top bar.
+            - generic "All data in this application is simulated for demonstration purposes." [ref=e473]: Demo data
+          - list [ref=e477]:
+            - listitem [ref=e478]:
+              - button "Youssef Trabelsi Client Home energy use, green energy advisor and technical assistance. Continue as Youssef Trabelsi" [ref=e479] [cursor=pointer]:
+                - generic [aria-hidden] [ref=e480]: YT
+                - generic [ref=e485]:
+                  - generic [ref=e486]:
+                    - generic [ref=e487]: Youssef Trabelsi
+                    - generic [ref=e488]: Client
+                  - generic [ref=e489]: Home energy use, green energy advisor and technical assistance.
+                - generic [aria-hidden] [ref=e491]: "1"
+                - generic [ref=e495]: Continue as Youssef Trabelsi
+            - listitem [ref=e496]:
+              - button "Amine Ben Salem Shift Supervisor Live grid map, capacity curve and incident decisions. Continue as Amine Ben Salem" [ref=e497] [cursor=pointer]:
+                - generic [aria-hidden] [ref=e498]: AB
+                - generic [ref=e505]:
+                  - generic [ref=e506]:
+                    - generic [ref=e507]: Amine Ben Salem
+                    - generic [ref=e508]: Shift Supervisor
+                  - generic [ref=e509]: Live grid map, capacity curve and incident decisions.
+                - generic [aria-hidden] [ref=e511]: "2"
+                - generic [ref=e515]: Continue as Amine Ben Salem
+            - listitem [ref=e516]:
+              - button "Sarra Mansouri System Administrator AI pipeline, platform health and audit trail. Continue as Sarra Mansouri" [ref=e517] [cursor=pointer]:
+                - generic [aria-hidden] [ref=e518]: SM
+                - generic [ref=e523]:
+                  - generic [ref=e524]:
+                    - generic [ref=e525]: Sarra Mansouri
+                    - generic [ref=e526]: System Administrator
+                  - generic [ref=e527]: AI pipeline, platform health and audit trail.
+                - generic [aria-hidden] [ref=e529]: "3"
+                - generic [ref=e533]: Continue as Sarra Mansouri
+          - paragraph [ref=e534]: No password is needed — this demo simulates sign-in only and stores data in this browser.
+        - region "STEG account sign-in" [ref=e535]:
+          - generic [ref=e539]:
+            - generic [ref=e540]:
+              - heading "STEG account sign-in" [level=2] [ref=e541]
+              - generic [ref=e542]: Not connected in this demo
+            - paragraph [ref=e544]: In production, customers and STEG staff sign in through STEG's secure identity service. The demo profiles above are only a way to explore the three portals.
+      - generic [ref=e545]: "Demonstration environment: all figures are generated from deterministic sample data."
+    - generic [aria-hidden] [ref=e548]:
+      - img [ref=e550]:
+        - generic [ref=e604]:
+          - generic [ref=e605]: 03 · Platform
+          - generic [ref=e606]: System Administrator
+        - generic [ref=e666]:
+          - generic [ref=e667]: 02 · Grid
+          - generic [ref=e668]: Shift Supervisor
+        - generic [ref=e698]:
+          - generic [ref=e699]: 01 · Home
+          - generic [ref=e700]: Client
+      - paragraph [ref=e701]: "Three portals on one grid: the household, grid operations and the AI platform that supports them."
+  - generic [aria-hidden] [ref=e412]: "0"

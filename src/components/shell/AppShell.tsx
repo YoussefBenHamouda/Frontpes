@@ -11,12 +11,13 @@ import { selectPushToast, selectToasts, useToastStore } from '@/store/useToastSt
 import { IconButton } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Overlays';
 import { LanguageToggle, ThemeToggle } from './Preferences';
+import { NotificationsMenu } from './NotificationsMenu';
 import { RoleSwitcher } from './RoleSwitcher';
 
 interface AppShellProps {
   readonly user: DemoUser;
   readonly section: AppSection;
-  readonly onNavigate: (section: AppSection) => void;
+  readonly onNavigate: (section: AppSection, param?: string | null) => void;
   readonly children: ReactNode;
 }
 
@@ -74,8 +75,8 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
       <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-brand-mint">
-              <Zap aria-hidden="true" className="size-[1.15rem]" strokeWidth={2.5} />
+            <span className="login-mark" aria-hidden="true">
+              <Zap className="size-[1.05rem]" strokeWidth={2.5} />
             </span>
             <div className="hidden leading-tight xs:block">
               <p className="text-[0.95rem] font-semibold text-ink">{t('app.name')}</p>
@@ -89,7 +90,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
                 const active = item.section === section;
                 const Icon = item.icon;
                 return (
-                  <li key={item.section}>
+                  <li key={item.section} className="shrink-0">
                     <button
                       type="button"
                       onClick={() => onNavigate(item.section)}
@@ -120,7 +121,10 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
             </span>
             <LanguageToggle />
             <ThemeToggle />
-            <IconButton label={t('shell.resetDemo')} icon={RotateCcw} onClick={() => setConfirmReset(true)} className="hidden xl:inline-flex" />
+            {user.role === 'client' && <NotificationsMenu user={user} onOpenRequest={(id) => onNavigate('assistance', id)} />}
+            {user.role !== 'client' && (
+              <IconButton label={t('shell.resetDemo')} icon={RotateCcw} onClick={() => setConfirmReset(true)} className="hidden xl:inline-flex" />
+            )}
             <RoleSwitcher currentUser={user} onRequestReset={() => setConfirmReset(true)} />
           </div>
         </div>

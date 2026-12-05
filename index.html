@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#26547C" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="STEG EnergyMind — smart-grid and household energy monitoring demo." />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2326547C'/%3E%3Cpath d='M18 5 9 18h6l-1 9 9-13h-6z' fill='%23CFFFB0'/%3E%3C/svg%3E"
+    />
+    <title>STEG EnergyMind</title>
+    <script>
+      /*
+       * Pre-paint preference restore (avoids a light-theme flash for dark-mode users).
+       * Contract with src/store/useDemoStore.ts (Phase 1C):
+       *   persist name  = "steg-energymind-demo"
+       *   state path    = state.preferences.{ theme: "light" | "dark", language: "en" | "fr" }
+       */
+      (function () {
+        try {
+          var raw = window.localStorage.getItem('steg-energymind-demo');
+          if (!raw) return;
+          var parsed = JSON.parse(raw);
+          var prefs = parsed && parsed.state ? parsed.state.preferences : null;
+          if (!prefs) return;
+          var root = document.documentElement;
+          if (prefs.theme === 'dark') root.classList.add('dark');
+          if (prefs.language === 'fr') root.lang = 'fr';
+        } catch (error) {
+          /* Storage blocked or payload corrupt: keep light/EN defaults; the store's migrate() repairs it. */
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

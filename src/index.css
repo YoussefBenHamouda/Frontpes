@@ -1,0 +1,651 @@
+/* ==========================================================================
+   STEG EnergyMind — Design tokens & state utilities (single source of truth)
+   --------------------------------------------------------------------------
+   Rules
+   • Components NEVER contain hex values. They use the Tailwind colour tokens
+     declared in @theme below (bg-surface, text-ink, border-line, …) or the
+     tone utilities (tone-badge, tone-dot, tone-svg, …) driven by `data-tone`.
+   • The default Tailwind palette is removed (--color-*: initial), so classes
+     like `bg-red-500` do not exist: off-palette colours fail at build time.
+   • Every tone pairs colour with a non-colour cue in components (icon + label);
+     the "simulated" provenance tone additionally renders a dashed border.
+   • Light-mode values are the exact brand palette. Dark-mode values keep the
+     same hues, lifted for WCAG AA contrast on dark surfaces.
+   ========================================================================== */
+
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* --------------------------------------------------------------------------
+   1. Raw theme values (switch with the `.dark` class on <html>)
+   -------------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+
+  /* Surfaces & text */
+  --canvas: #EEE5E9;
+  --surface: #FFFFFF;
+  --surface-muted: #F7F3F5;
+  --surface-sunken: #E6DCE1;
+  --line: #DCD2D7;
+  --line-strong: #C3B8BE;
+  --ink: #1B263B;
+  --ink-muted: #4F5A6E;
+  --ink-subtle: #5B6477;
+  --scrim: rgb(27 38 59 / 0.45);
+
+  /* Brand */
+  --primary: #26547C;
+  --primary-hover: #1E4566;
+  --primary-fg: #FFFFFF;
+  --primary-soft: #E3ECF4;
+  --focus: #26547C;
+  --brand-forest: #3F6634;
+  --brand-mint: #CFFFB0;
+  --brand-crimson: #DB3069;
+
+  /* Elevation */
+  --shadow-tint-1: rgb(27 38 59 / 0.05);
+  --shadow-tint-2: rgb(27 38 59 / 0.07);
+  --shadow-tint-3: rgb(27 38 59 / 0.16);
+
+  /* 6-state node system: fill / stroke / ink (text on soft) / soft (tint) / on (content on fill) */
+  --st-normal-fill: #3F6634;
+  --st-normal-stroke: #2E4C26;
+  --st-normal-ink: #3F6634;
+  --st-normal-soft: #E4EFDF;
+  --st-normal-on: #FFFFFF;
+
+  --st-anomaly-fill: #E09F3E;
+  --st-anomaly-stroke: #8A5A12;
+  --st-anomaly-ink: #8A5A12;
+  --st-anomaly-soft: #FCF1DF;
+  --st-anomaly-on: #1B263B;
+
+  --st-fault-fill: #DB3069;
+  --st-fault-stroke: #A31E4D;
+  --st-fault-ink: #B01E52;
+  --st-fault-soft: #FCE6EE;
+  --st-fault-on: #FFFFFF;
+
+  --st-off-fill: #1E242B;
+  --st-off-stroke: #1E242B;
+  --st-off-ink: #1E242B;
+  --st-off-soft: #E3E5E8;
+  --st-off-on: #FFFFFF;
+
+  --st-dispatched-fill: #3A86FF;
+  --st-dispatched-stroke: #1F5FC4;
+  --st-dispatched-ink: #1F5FC4;
+  --st-dispatched-soft: #E5EFFF;
+  --st-dispatched-on: #0B1A2A;
+
+  --st-prosumer-fill: #CFFFB0;
+  --st-prosumer-stroke: #3F6634;
+  --st-prosumer-ink: #3F6634;
+  --st-prosumer-soft: #CFFFB0;
+  --st-prosumer-on: #3F6634;
+
+  /* Neutral & provenance tones */
+  --tn-neutral-fill: #6B7487;
+  --tn-neutral-stroke: #C3C8D1;
+  --tn-neutral-ink: #4F5A6E;
+  --tn-neutral-soft: #EEF0F3;
+  --tn-neutral-on: #FFFFFF;
+
+  --pv-measured-stroke: #A9C1D8;
+  --pv-measured-ink: #26547C;
+  --pv-measured-soft: #E3ECF4;
+
+  --pv-estimated-stroke: #C3C8D1;
+  --pv-estimated-ink: #4F5A6E;
+  --pv-estimated-soft: #EEF0F3;
+
+  --pv-simulated-stroke: #B9A8E6;
+  --pv-simulated-ink: #6B4FB8;
+  --pv-simulated-soft: #EFEAFB;
+
+  --pv-ai-stroke: #9CCFCB;
+  --pv-ai-ink: #0F6E6E;
+  --pv-ai-soft: #DDF1EF;
+
+  /* Charts */
+  --chart-load: #26547C;
+  --chart-capacity: #DB3069;
+  --chart-green: #3F6634;
+  --chart-surplus: #2F9C95;
+  --chart-net: #6B7487;
+  --chart-grid: #E4DCE0;
+  --chart-axis: #5B6477;
+  --chart-cursor: rgb(38 84 124 / 0.08);
+}
+
+.dark {
+  color-scheme: dark;
+
+  --canvas: #0E1318;
+  --surface: #151B23;
+  --surface-muted: #1C242E;
+  --surface-sunken: #0B0F14;
+  --line: #2A3441;
+  --line-strong: #3A4656;
+  --ink: #E6EAF0;
+  --ink-muted: #A3AEBD;
+  --ink-subtle: #8E99A8;
+  --scrim: rgb(5 8 12 / 0.65);
+
+  --primary: #79AEDD;
+  --primary-hover: #94C0E6;
+  --primary-fg: #0B1A2A;
+  --primary-soft: #1B2C3D;
+  --focus: #94C0E6;
+  --brand-forest: #6FAF5C;
+  --brand-mint: #CFFFB0;
+  --brand-crimson: #F0608F;
+
+  --shadow-tint-1: rgb(0 0 0 / 0.25);
+  --shadow-tint-2: rgb(0 0 0 / 0.3);
+  --shadow-tint-3: rgb(0 0 0 / 0.5);
+
+  --st-normal-fill: #6FAF5C;
+  --st-normal-stroke: #A6D696;
+  --st-normal-ink: #8FCB7C;
+  --st-normal-soft: #1A2A1A;
+  --st-normal-on: #0E1318;
+
+  --st-anomaly-fill: #F0B35A;
+  --st-anomaly-stroke: #FFD08A;
+  --st-anomaly-ink: #F0B35A;
+  --st-anomaly-soft: #33261A;
+  --st-anomaly-on: #1B1408;
+
+  --st-fault-fill: #F0608F;
+  --st-fault-stroke: #F8A3BF;
+  --st-fault-ink: #F58AAD;
+  --st-fault-soft: #3A1A26;
+  --st-fault-on: #1B0810;
+
+  /* "Off" stays near-black; its light stroke carries the boundary on dark canvases. */
+  --st-off-fill: #05070A;
+  --st-off-stroke: #8E99A8;
+  --st-off-ink: #C9D6E3;
+  --st-off-soft: #222A35;
+  --st-off-on: #E6EAF0;
+
+  --st-dispatched-fill: #6FA6FF;
+  --st-dispatched-stroke: #A9C9FF;
+  --st-dispatched-ink: #8DB9FF;
+  --st-dispatched-soft: #18263D;
+  --st-dispatched-on: #0B1A2A;
+
+  /* Prosumer pill is identical in both themes: mint fill + forest text/border. */
+  --st-prosumer-fill: #CFFFB0;
+  --st-prosumer-stroke: #3F6634;
+  --st-prosumer-ink: #3F6634;
+  --st-prosumer-soft: #CFFFB0;
+  --st-prosumer-on: #3F6634;
+
+  --tn-neutral-fill: #8E99A8;
+  --tn-neutral-stroke: #3A4656;
+  --tn-neutral-ink: #A3AEBD;
+  --tn-neutral-soft: #222A35;
+  --tn-neutral-on: #0E1318;
+
+  --pv-measured-stroke: #2F4A66;
+  --pv-measured-ink: #79AEDD;
+  --pv-measured-soft: #1B2C3D;
+
+  --pv-estimated-stroke: #3A4656;
+  --pv-estimated-ink: #A3AEBD;
+  --pv-estimated-soft: #222A35;
+
+  --pv-simulated-stroke: #4B3C78;
+  --pv-simulated-ink: #B7A3F0;
+  --pv-simulated-soft: #271F3D;
+
+  --pv-ai-stroke: #24524F;
+  --pv-ai-ink: #6CCFCB;
+  --pv-ai-soft: #12302F;
+
+  --chart-load: #79AEDD;
+  --chart-capacity: #F0608F;
+  --chart-green: #6FAF5C;
+  --chart-surplus: #4CC3BA;
+  --chart-net: #8E99A8;
+  --chart-grid: #232C37;
+  --chart-axis: #8E99A8;
+  --chart-cursor: rgb(121 174 221 / 0.1);
+}
+
+/* --------------------------------------------------------------------------
+   2. Tailwind theme (static scales)
+   -------------------------------------------------------------------------- */
+@theme {
+  --color-*: initial;
+
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --breakpoint-xs: 26rem;
+
+  --animate-fade-in: fade-in 160ms ease-out both;
+  --animate-rise-in: rise-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-drawer-in-right: drawer-in-right 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-drawer-in-bottom: drawer-in-bottom 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-tone-pulse: tone-pulse 1.8s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+  --animate-shimmer: shimmer 1.4s linear infinite;
+  --animate-graph-in: graph-in 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes rise-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes drawer-in-right {
+    from { transform: translateX(100%); }
+    to { transform: translateX(0); }
+  }
+  @keyframes drawer-in-bottom {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+  @keyframes tone-pulse {
+    0% { opacity: 0.55; transform: scale(1); }
+    80%, 100% { opacity: 0; transform: scale(1.9); }
+  }
+  @keyframes graph-in {
+    from { opacity: 0; transform: scale(0.9); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+}
+
+/* Theme-aware tokens (resolved at use-site so `.dark` switches them live) */
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-scrim: var(--scrim);
+
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-fg: var(--primary-fg);
+  --color-primary-soft: var(--primary-soft);
+  --color-focus: var(--focus);
+
+  --color-brand-forest: var(--brand-forest);
+  --color-brand-mint: var(--brand-mint);
+  --color-brand-crimson: var(--brand-crimson);
+
+  /* Direct state colours (legends, chart markers, borders) */
+  --color-state-normal: var(--st-normal-fill);
+  --color-state-normal-ink: var(--st-normal-ink);
+  --color-state-normal-soft: var(--st-normal-soft);
+  --color-state-anomaly: var(--st-anomaly-fill);
+  --color-state-anomaly-ink: var(--st-anomaly-ink);
+  --color-state-anomaly-soft: var(--st-anomaly-soft);
+  --color-state-fault: var(--st-fault-fill);
+  --color-state-fault-ink: var(--st-fault-ink);
+  --color-state-fault-soft: var(--st-fault-soft);
+  --color-state-fault-on: var(--st-fault-on);
+  --color-state-off: var(--st-off-fill);
+  --color-state-off-ink: var(--st-off-ink);
+  --color-state-off-soft: var(--st-off-soft);
+  --color-state-dispatched: var(--st-dispatched-fill);
+  --color-state-dispatched-ink: var(--st-dispatched-ink);
+  --color-state-dispatched-soft: var(--st-dispatched-soft);
+  --color-state-prosumer: var(--st-prosumer-fill);
+  --color-state-prosumer-ink: var(--st-prosumer-ink);
+
+  /* Semantic aliases */
+  --color-danger: var(--st-fault-fill);
+  --color-danger-ink: var(--st-fault-ink);
+  --color-danger-soft: var(--st-fault-soft);
+  --color-danger-fg: var(--st-fault-on);
+  --color-success: var(--st-normal-fill);
+  --color-success-ink: var(--st-normal-ink);
+  --color-success-soft: var(--st-normal-soft);
+  --color-warning-ink: var(--st-anomaly-ink);
+  --color-warning-soft: var(--st-anomaly-soft);
+
+  /* Charts (also usable from Recharts as `var(--chart-*)` strings) */
+  --color-chart-load: var(--chart-load);
+  --color-chart-capacity: var(--chart-capacity);
+  --color-chart-green: var(--chart-green);
+  --color-chart-surplus: var(--chart-surplus);
+  --color-chart-net: var(--chart-net);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-axis: var(--chart-axis);
+
+  --shadow-card: 0 1px 2px var(--shadow-tint-1), 0 4px 14px -6px var(--shadow-tint-2);
+  --shadow-raised: 0 2px 4px var(--shadow-tint-1), 0 12px 28px -10px var(--shadow-tint-2);
+  --shadow-overlay: 0 24px 48px -12px var(--shadow-tint-3);
+}
+
+/* --------------------------------------------------------------------------
+   3. Base
+   -------------------------------------------------------------------------- */
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--line);
+  }
+
+  html {
+    background-color: var(--canvas);
+    color: var(--ink);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: clip;
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01", "ss03";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  #root {
+    min-height: 100dvh;
+    isolation: isolate;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--primary-soft);
+    color: var(--ink);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  input[type="range"] {
+    accent-color: var(--primary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Tone mapping — set `data-tone="<tone>"` on an element (or SVG <g>)
+      Tones = the 6 node states + neutral/primary + 4 provenance kinds.
+      Keep in sync with `UiTone` in src/types/index.ts.
+   -------------------------------------------------------------------------- */
+[data-tone="normal"] {
+  --tone-fill: var(--st-normal-fill);
+  --tone-stroke: var(--st-normal-stroke);
+  --tone-ink: var(--st-normal-ink);
+  --tone-soft: var(--st-normal-soft);
+  --tone-on: var(--st-normal-on);
+}
+[data-tone="ai_anomaly"] {
+  --tone-fill: var(--st-anomaly-fill);
+  --tone-stroke: var(--st-anomaly-stroke);
+  --tone-ink: var(--st-anomaly-ink);
+  --tone-soft: var(--st-anomaly-soft);
+  --tone-on: var(--st-anomaly-on);
+}
+[data-tone="confirmed_fault"] {
+  --tone-fill: var(--st-fault-fill);
+  --tone-stroke: var(--st-fault-stroke);
+  --tone-ink: var(--st-fault-ink);
+  --tone-soft: var(--st-fault-soft);
+  --tone-on: var(--st-fault-on);
+}
+[data-tone="power_off"] {
+  --tone-fill: var(--st-off-fill);
+  --tone-stroke: var(--st-off-stroke);
+  --tone-ink: var(--st-off-ink);
+  --tone-soft: var(--st-off-soft);
+  --tone-on: var(--st-off-on);
+}
+[data-tone="under_investigation"] {
+  --tone-fill: var(--st-dispatched-fill);
+  --tone-stroke: var(--st-dispatched-stroke);
+  --tone-ink: var(--st-dispatched-ink);
+  --tone-soft: var(--st-dispatched-soft);
+  --tone-on: var(--st-dispatched-on);
+}
+[data-tone="prosumer_exporting"] {
+  --tone-fill: var(--st-prosumer-fill);
+  --tone-stroke: var(--st-prosumer-stroke);
+  --tone-ink: var(--st-prosumer-ink);
+  --tone-soft: var(--st-prosumer-soft);
+  --tone-on: var(--st-prosumer-on);
+}
+[data-tone="neutral"] {
+  --tone-fill: var(--tn-neutral-fill);
+  --tone-stroke: var(--tn-neutral-stroke);
+  --tone-ink: var(--tn-neutral-ink);
+  --tone-soft: var(--tn-neutral-soft);
+  --tone-on: var(--tn-neutral-on);
+}
+[data-tone="primary"] {
+  --tone-fill: var(--primary);
+  --tone-stroke: var(--primary);
+  --tone-ink: var(--primary);
+  --tone-soft: var(--primary-soft);
+  --tone-on: var(--primary-fg);
+}
+[data-tone="measured"] {
+  --tone-fill: var(--pv-measured-ink);
+  --tone-stroke: var(--pv-measured-stroke);
+  --tone-ink: var(--pv-measured-ink);
+  --tone-soft: var(--pv-measured-soft);
+  --tone-on: var(--primary-fg);
+}
+[data-tone="estimated"] {
+  --tone-fill: var(--pv-estimated-ink);
+  --tone-stroke: var(--pv-estimated-stroke);
+  --tone-ink: var(--pv-estimated-ink);
+  --tone-soft: var(--pv-estimated-soft);
+  --tone-on: var(--surface);
+}
+[data-tone="simulated"] {
+  --tone-fill: var(--pv-simulated-ink);
+  --tone-stroke: var(--pv-simulated-stroke);
+  --tone-ink: var(--pv-simulated-ink);
+  --tone-soft: var(--pv-simulated-soft);
+  --tone-on: var(--surface);
+  --tone-border-style: dashed;
+}
+[data-tone="ai_generated"] {
+  --tone-fill: var(--pv-ai-ink);
+  --tone-stroke: var(--pv-ai-stroke);
+  --tone-ink: var(--pv-ai-ink);
+  --tone-soft: var(--pv-ai-soft);
+  --tone-on: var(--surface);
+}
+
+/* --------------------------------------------------------------------------
+   5. Tone utilities (all variant-capable: hover:, md:, dark:, …)
+   -------------------------------------------------------------------------- */
+
+/* Pill badge: tinted background + ink text + 1px border (dashed for simulated). */
+@utility tone-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  border-radius: 9999px;
+  border-width: 1px;
+  border-style: var(--tone-border-style, solid);
+  border-color: var(--tone-stroke);
+  background-color: var(--tone-soft);
+  color: var(--tone-ink);
+  padding: 0.125rem 0.625rem;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Solid fill (e.g. legend swatch with icon, active segment). */
+@utility tone-solid {
+  background-color: var(--tone-fill);
+  color: var(--tone-on);
+}
+
+/* Soft tint surface (e.g. callout, row highlight). */
+@utility tone-soft {
+  background-color: var(--tone-soft);
+  color: var(--tone-ink);
+}
+
+@utility tone-text {
+  color: var(--tone-ink);
+}
+
+@utility tone-border {
+  border-color: var(--tone-stroke);
+  border-style: var(--tone-border-style, solid);
+}
+
+/* Small status dot; always render next to an icon or label. */
+@utility tone-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 9999px;
+  background-color: var(--tone-fill);
+  box-shadow: inset 0 0 0 1.5px var(--tone-stroke);
+}
+
+/* SVG shapes on the node canvas. */
+@utility tone-svg {
+  fill: var(--tone-fill);
+  stroke: var(--tone-stroke);
+}
+
+/* Stroke-only arc (state-distribution ring around area nodes). */
+@utility tone-arc {
+  fill: none;
+  stroke: var(--tone-fill);
+}
+
+/* SVG text halo: edges and rings pass behind labels without crossing the glyphs. */
+@utility svg-text-halo {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+}
+
+/* Lucide icons drawn on top of a tone fill (they use currentColor). */
+@utility tone-svg-icon {
+  color: var(--tone-on);
+}
+
+/* Expanding ring for "AI anomaly — awaiting human decision" (motion-safe). */
+@utility tone-pulse {
+  fill: none;
+  stroke: var(--tone-fill);
+  stroke-width: 2px;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: var(--animate-tone-pulse);
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   6. Layout & interaction utilities
+   -------------------------------------------------------------------------- */
+
+/* Base card: rounded-xl, hairline border, soft elevation. */
+@utility card {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--line);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+/* Guarantees a 44×44px hit area on touch layouts. */
+@utility touch-target {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+/* Focus ring for elements that draw their own outline (SVG nodes use stroke instead). */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+}
+
+/* SVG focus: browsers do not reliably outline <g>; draw a stroke ring instead. */
+@utility svg-focus-ring {
+  outline: none;
+  &:focus-visible > .svg-focus-target {
+    stroke: var(--focus);
+    stroke-width: 3px;
+  }
+}
+
+/* Loading placeholder. */
+@utility skeleton {
+  border-radius: var(--radius-md);
+  background-image: linear-gradient(
+    90deg,
+    var(--surface-muted) 0%,
+    var(--surface-sunken) 50%,
+    var(--surface-muted) 100%
+  );
+  background-size: 200% 100%;
+  animation: var(--animate-shimmer);
+}
+
+/* Hide scrollbars on horizontally scrolling chip rows while keeping scroll. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Safe-area padding for the mobile bottom navigation. */
+@utility pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

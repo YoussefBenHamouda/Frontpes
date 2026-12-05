@@ -1,0 +1,131 @@
+import { useState } from 'react';
+import { ScrollText, Search } from 'lucide-react';
+import type { AuditAction, AuditLogEntry, Role } from '@/types';
+import { AUDIT_ACTIONS, ROLES } from '@/types';
+import type { PageProps } from '@/App';
+import { useDataQuery } from '@/hooks/useDataQuery';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useT } from '@/i18n/useT';
+import { Card, PageHeader } from '@/components/ui/Card';
+import { EmptyState, QueryBoundary } from '@/components/ui/Feedback';
+import { Segmented, Select, TextInput } from '@/components/ui/Form';
+
+type RoleFilter = Role | 'all';
+type ActionFilter = AuditAction | 'all';
+
+function Target({ entry }: { readonly entry: AuditLogEntry }) {
+  const { t } = useT();
+  return (
+    <span>
+      <span className="text-ink-muted">{t(`auditTarget.${entry.targetType}`)}</span>
+      {entry.targetId !== null && <span className="ml-1 font-medium text-ink">{entry.targetId}</span>}
+    </span>
+  );
+}
+
+export function AuditPage(_props: PageProps) {
+  const { t, fmt } = useT();
+  const [query, setQuery] = useState('');
+  const [role, setRole] = useState<RoleFilter>('all');
+  const [action, setAction] = useState<ActionFilter>('all');
+  const debouncedQuery = useDebouncedValue(query, 200);
+  const logs = useDataQuery(`audit:${debouncedQuery}:${role}:${action}`, (s) =>
+    s.listAuditLogs({
+      query: debouncedQuery,
+      ...(role === 'all' ? {} : { roles: [role] }),
+      ...(action === 'all' ? {} : { actions: [action] }),
+    }),
+  );
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title={t('audit.title')} description={t('audit.description')} />
+      <Card bodyClassName="p-0">
+        <div className="flex flex-col gap-3 border-b border-line p-4 sm:p-5 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
+            <TextInput value={query} onChange={setQuery} type="search" ariaLabel={t('audit.search')} placeholder={t('audit.search')} className="pl-9" />
+          </div>
+          <Segmented
+            ariaLabel={t('audit.roleFilter')}
+            value={role}
+            onChange={setRole}
+            options={[{ value: 'all' as const, label: t('audit.allRoles') }, ...ROLES.map((value) => ({ value, label: t(`role.${value}`) }))]}
+          />
+          <Select
+            id="audit-action-filter"
+            ariaLabel={t('audit.actionFilter')}
+            value={action}
+            onChange={setAction}
+            className="lg:w-64"
+            options={[{ value: 'all' as const, label: t('audit.allActions') }, ...AUDIT_ACTIONS.map((value) => ({ value, label: t(`auditAction.${value}`) }))]}
+          />
+        </div>
+        <QueryBoundary query={logs} loadingLines={8}>
+          {(entries) =>
+            entries.length === 0 ? (
+              <EmptyState icon={ScrollText} title={t('audit.emptyTitle')} description={t('audit.emptyBody')} />
+            ) : (
+              <>
+                <p className="px-5 pt-3 text-xs text-ink-muted" aria-live="polite">
+                  {t('audit.count', { count: entries.length })}
+                </p>
+                <div className="hidden overflow-x-auto md:block">
+                  <table className="w-full text-left text-sm">
+                    <caption className="sr-only">{t('audit.title')}</caption>
+                    <thead>
+                      <tr className="border-b border-line text-xs uppercase tracking-wide text-ink-subtle">
+                        <th scope="col" className="px-5 py-3 font-semibold">{t('audit.col.timestamp')}</th>
+                        <th scope="col" className="px-3 py-3 font-semibold">{t('audit.col.actor')}</th>
+                        <th scope="col" className="px-3 py-3 font-semibold">{t('audit.col.action')}</th>
+                        <th scope="col" className="px-3 py-3 font-semibold">{t('audit.col.target')}</th>
+                        <th scope="col" className="px-5 py-3 font-semibold">{t('audit.col.comment')}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      {entries.map((entry) => (
+                        <tr key={entry.id} className="align-top hover:bg-surface-muted">
+                          <td className="whitespace-nowrap px-5 py-3 tabular-nums text-ink-muted">
+                            <time dateTime={entry.timestamp}>{fmt.dateTime(entry.timestamp)}</time>
+                          </td>
+                          <td className="px-3 py-3">
+                            <span className="block font-medium text-ink">{entry.actorName}</span>
+                            <span className="block text-xs text-ink-muted">{t(`role.${entry.actorRole}`)}</span>
+                          </td>
+                          <td className="px-3 py-3 text-ink">{t(`auditAction.${entry.action}`)}</td>
+                          <td className="whitespace-nowrap px-3 py-3">
+                            <Target entry={entry} />
+                          </td>
+                          <td className="max-w-md px-5 py-3 text-ink">{entry.comment ?? <span className="text-ink-subtle">—</span>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <ul className="divide-y divide-line md:hidden">
+                  {entries.map((entry) => (
+                    <li key={entry.id} className="px-4 py-3.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <p className="font-medium text-ink">{t(`auditAction.${entry.action}`)}</p>
+                        <time dateTime={entry.timestamp} className="shrink-0 text-xs tabular-nums text-ink-muted">
+                          {fmt.dateTime(entry.timestamp)}
+                        </time>
+                      </div>
+                      <p className="mt-0.5 text-sm text-ink-muted">
+                        {entry.actorName} · {t(`role.${entry.actorRole}`)}
+                      </p>
+                      <p className="mt-1 text-sm">
+                        <Target entry={entry} />
+                      </p>
+                      {entry.comment !== null && <p className="mt-1.5 break-words rounded-md bg-surface-muted px-2.5 py-2 text-sm text-ink">{entry.comment}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )
+          }
+        </QueryBoundary>
+      </Card>
+    </div>
+  );
+}

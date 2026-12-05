@@ -16,6 +16,8 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Desktop screens with limited height (≤ 900px), e.g. 1440×900 laptops. */
+@custom-variant short (@media (width >= 64rem) and (height <= 56.25rem));
 
 /* --------------------------------------------------------------------------
    1. Raw theme values (switch with the `.dark` class on <html>)
@@ -876,6 +878,10 @@
       padding: 1.75rem 3.5rem;
       border-right: 1px solid var(--line);
     }
+  }
+  @media (width >= 64rem) and (height <= 56.25rem) {
+    .login-panel { padding-block: 1.25rem; }
+    .login-panel .login-role { padding-block: 0.6875rem; }
   }
 
   .login-mark {

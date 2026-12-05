@@ -2,6 +2,10 @@
 
 _Last updated: v1 phases (1A → 5) complete · UI/UX redesign R1 → R9 complete (Client redesign, Supervisor/Admin harmonization, final verification)._
 
+## Standing rule: UI snapshot
+Whenever any UI layout, spacing, component, or page structure is modified, update the affected section of `UI_SNAPSHOT.md` in the same turn.
+`UI_SNAPSHOT.md` (project root) is the plain-text visual blueprint of every screen for external UI/UX review.
+
 ## Phase tracker
 
 | Phase | Scope | Status |
@@ -95,7 +99,7 @@ Scope rule: the **Client** portal gets a full redesign; **Supervisor** and **Adm
 
 **Verification:** `npm run typecheck` 0 errors; `npm run build` passes (the existing >500 kB `charts` chunk warning is unchanged). Checked visually on Client Home (light + dark) and the Supervisor grid map (dark).
 
-**Known issues carried to later phases (from R1):**
+**Known issues carried to later phases (from R1, both resolved in R3/R5):**
 - `GreenAdvisorPage.tsx` uses `bg-brand-mint` as a progress-bar fill and the Home page shows a mint icon tile; both break the "mint only for prosumer badge fill" rule and will be removed in R3/R5 when those pages are redesigned.
 - Client Home still has the redundant Green Advisor / Energy Report shortcut cards; R3 removes them.
 
@@ -120,7 +124,7 @@ Scope rule: the **Client** portal gets a full redesign; **Supervisor** and **Adm
 
 **Verification:** `npm run typecheck` reports 0 errors and `npm run build` passes. Checked visually at 1440×900 in light and dark (including the hover highlight) and at 390px mobile, with no horizontal overflow. Sign-in through the cards still opens each portal.
 
-**Known issues:** at 1440×900 the left panel is about 60px taller than the viewport, so the page scrolls slightly; the stage stays sticky. The shell's `RoleSwitcher` avatar does not use the new role accents yet (R3 shell work).
+**Known issues (resolved):** the 60px login overflow at 1440×900 was fixed in the polish pass; the `RoleSwitcher` avatars use the role accents since R3.
 
 ### R3 — Client shell and Home (done)
 
@@ -162,9 +166,13 @@ Files: `supervisor/IncidentsPage.tsx`, `incidentUi.tsx`, `RequestReplyPanel.tsx`
 - Light and dark checked on Client (Home, Consumption, Advisor, Assistance, Report), Supervisor (Grid map, Incidents, Incident detail) and Admin (Audit logs).
 - Client ↔ Supervisor loop checked end to end in the browser: client submits REQ-1008 → INC-2043 appears in the Supervisor queue → Supervisor dispatches with a note → the client timeline, status badge and notification bell update → both actions appear in the Admin audit log.
 
-**Known issues**
-- The demo Client's house is `house_03` (Riad El Andalous, Ariana), not `house_01`; the loop works with `house_03`. `house_01` is not used by the Client account.
-- Home shows today's total from the series (e.g. "10 kWh") and the KPI tile from the KPI endpoint (e.g. "9.9 kWh"); the two sources round slightly differently.
-- At 1440×900 the login page scrolls by about 60px (from R2).
-- The charts chunk is larger than 500 kB after minification (pre-existing).
+**Known issues:** none open (the four issues found in R9 were resolved in the polish pass below).
 
+### Polish and optimization pass (done)
+
+1. **Home totals unified.** The chart header and the KPI tiles (Today, Last 7 days, Last 30 days) now read the same consumption series (`getConsumptionSeries`, shared query cache keys) and use the same 1-decimal formatter, so the numbers always match. Previously the tile used `getClientKpis` (computed at a different moment, refreshed every minute) and the header summed 2-decimal hourly buckets. The KPI endpoint is still used for the "vs previous period" percentages.
+2. **Login fits 1440×900.** New `short` variant in `src/index.css` (desktop width and height ≤ 900px) tightens panel padding, headline size, section spacing and role-card padding. Measured page height at 1440×900: 966px before, 900px after (no scroll) in EN and FR. Taller and mobile layouts are unchanged.
+3. **No chunk over 500 kB.** `vite.config.ts` uses a `manualChunks` function that splits React, Recharts, the d3 layer, chart utilities, lucide icons and Zustand into separate cacheable chunks, and `App.tsx` lazy-loads every page with `React.lazy` + `Suspense` so each portal downloads only its own code. Largest chunks now: charts 290.4 kB, index 196.6 kB, react 143.1 kB, charts-d3 75.4 kB, charts-utils 64.5 kB, icons 40.7 kB; every page chunk is under 26 kB. No Vite size warning.
+4. **Client house ID.** `house_03` (Riad El Andalous, Ariana) is the canonical demo Client house: it is defined once as `CLIENT_HOUSE_ID` in `src/services/mock/topology.ts` and used by the Client account, the seed incidents and requests. The UI shows the ID from the user record, so no label needed changing. The project brief's `house_01` does not apply to this baseline; the Client ↔ Supervisor ↔ Admin loop runs on `house_03`.
+
+Verification: `npm run typecheck` 0 errors, `npm run build` passes with no warnings.

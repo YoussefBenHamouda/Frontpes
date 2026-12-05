@@ -87,7 +87,7 @@ function RoleList({ users, onHighlight }: { readonly users: readonly DemoUser[];
   const select = (id: DemoUserId) => signIn(id);
 
   return (
-    <ul className="space-y-2.5">
+    <ul className="space-y-2.5 short:space-y-2">
       {users.map((user, index) => (
         <RoleCard
           key={user.id}
@@ -125,15 +125,15 @@ export function LoginScreen() {
           </div>
         </header>
 
-        <div className="flex flex-1 flex-col justify-center py-8 lg:py-6">
+        <div className="flex flex-1 flex-col justify-center py-8 lg:py-6 short:py-3">
           <div className="animate-rise-in">
-            <h1 className="max-w-[30rem] text-[2.125rem] font-semibold leading-[1.06] tracking-[-0.035em] text-ink sm:text-[2.625rem]">
+            <h1 className="max-w-[30rem] text-[2.125rem] font-semibold leading-[1.06] tracking-[-0.035em] text-ink sm:text-[2.625rem] short:text-[2.25rem]">
               {t('login.headline')}
             </h1>
-            <p className="mt-4 max-w-[28rem] text-[0.9375rem] leading-relaxed text-ink-muted">{t('login.subheadline')}</p>
+            <p className="mt-4 short:mt-3 max-w-[28rem] text-[0.9375rem] leading-relaxed text-ink-muted">{t('login.subheadline')}</p>
           </div>
 
-          <section aria-labelledby="login-demo-title" className="mt-8 animate-rise-in [animation-delay:80ms]">
+          <section aria-labelledby="login-demo-title" className="mt-8 short:mt-5 animate-rise-in [animation-delay:80ms]">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 id="login-demo-title" className="text-sm font-semibold text-ink">
@@ -149,7 +149,7 @@ export function LoginScreen() {
             <p className="mt-3 text-xs text-ink-subtle">{t('login.noPasswordNote')}</p>
           </section>
 
-          <section aria-labelledby="login-auth-title" className="login-auth mt-6 animate-rise-in [animation-delay:160ms]">
+          <section aria-labelledby="login-auth-title" className="login-auth mt-6 short:mt-4 animate-rise-in [animation-delay:160ms]">
             <KeyRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-ink-subtle" strokeWidth={1.75} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

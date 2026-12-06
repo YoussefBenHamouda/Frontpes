@@ -44,14 +44,14 @@ function AiAssessmentCard({ incident }: { readonly incident: Incident }) {
                 <div className="h-1.5 flex-1 rounded-full bg-surface-sunken" aria-hidden="true">
                   <div data-tone="ai_generated" className="tone-solid h-full rounded-full" style={{ width: `${Math.round(factor.weight * 100).toString()}%` }} />
                 </div>
-                <span className="w-32 shrink-0 whitespace-nowrap text-right text-xs text-ink-muted">{t(`incident.influence.${factor.weight >= 0.7 ? 'strong' : factor.weight >= 0.4 ? 'moderate' : 'minor'}`)}</span>
+                <span className="w-32 shrink-0 whitespace-nowrap text-end text-xs text-ink-muted">{t(`incident.influence.${factor.weight >= 0.7 ? 'strong' : factor.weight >= 0.4 ? 'moderate' : 'minor'}`)}</span>
               </div>
             </div>
           </li>
         ))}
       </ol>
 
-      <div className="mt-6 border-l-2 border-primary pl-4">
+      <div className="mt-6 border-s-2 border-primary ps-4">
         <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
           <Lightbulb aria-hidden="true" className="size-4 text-ink-muted" />
           {t('incident.aiRecommendation')}
@@ -69,7 +69,7 @@ function SimilarCases({ incident }: { readonly incident: Incident }) {
     <Card title={t('incident.similarCases')} description={t('incident.similarCasesHint')} actions={<ProvenanceBadge provenance="ai_generated" />}>
       <ul className="grid grid-cols-1 divide-y divide-line-subtle md:grid-cols-3 md:divide-x md:divide-y-0">
         {incident.similarCases.map((item) => (
-          <li key={item.id} className="py-3.5 first:pt-0 last:pb-0 md:px-4 md:py-0 md:first:pl-0 md:last:pr-0">
+          <li key={item.id} className="py-3.5 first:pt-0 last:pb-0 md:px-4 md:py-0 md:first:ps-0 md:last:pe-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-muted">{item.id}</span>
               <span data-tone="ai_generated" className="tone-badge">
@@ -109,7 +109,7 @@ function DecisionHistory({ incident }: { readonly incident: Incident }) {
             .slice()
             .reverse()
             .map((decision) => (
-              <li key={`${decision.kind}-${decision.decidedAt}`} className="border-l-2 border-primary pl-3">
+              <li key={`${decision.kind}-${decision.decidedAt}`} className="border-s-2 border-primary ps-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-semibold text-ink">{t(`decision.done.${decision.kind}`)}</span>
                   <HumanVerifiedBadge />
@@ -137,7 +137,7 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
   const request = requestId === null ? undefined : requests.data?.find((r) => r.id === requestId);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={() => navigate('incidents')}>
         {t('incident.backToQueue')}
       </Button>
@@ -191,7 +191,7 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
                     <p className="mt-0.5 text-xs text-ink-muted">
                       {request.id} · {t('incident.clientUrgency', { value: t(`urgency.${request.reportedUrgency}`) })}
                     </p>
-                    <p className="mt-2 whitespace-pre-line break-words border-l-2 border-line pl-3 text-sm text-ink">{request.description}</p>
+                    <p className="mt-2 whitespace-pre-line break-words border-s-2 border-line ps-3 text-sm text-ink">{request.description}</p>
                     <RequestReplyPanel request={request} actor={user.id} />
                   </Card>
                 )}

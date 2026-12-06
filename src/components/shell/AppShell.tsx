@@ -69,7 +69,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
     <div className="app-ambient flex min-h-dvh flex-col">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-raised"
+        className="sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-[80] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-raised"
       >
         {t('shell.skipToContent')}
       </a>
@@ -85,7 +85,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
             </div>
           </div>
 
-          <nav aria-label={t('shell.mainNavigation')} className="ml-4 hidden min-w-0 flex-1 md:block">
+          <nav aria-label={t('shell.mainNavigation')} className="ms-4 hidden min-w-0 flex-1 md:block">
             <ul className="flex items-center gap-1 overflow-x-auto scrollbar-none">
               {nav.map((item) => {
                 const active = item.section === section;
@@ -111,7 +111,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
             </ul>
           </nav>
 
-          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+          <div className="ms-auto flex items-center gap-1.5 sm:gap-2">
             <span
               data-tone="simulated"
               className="tone-badge hidden 2xl:inline-flex"
@@ -174,7 +174,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
                   <span className={cn('inline-flex h-7 w-12 items-center justify-center rounded-full', active && 'bg-primary-soft')}>
                     <Icon aria-hidden="true" className="size-5" />
                   </span>
-                  <span className="max-w-full truncate">{t(item.labelKey)}</span>
+                  <span className="line-clamp-2 max-w-full break-words text-center leading-[1.15]">{t(item.labelKey)}</span>
                 </button>
               </li>
             );

@@ -98,7 +98,7 @@ export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: Hous
           </section>
 
           {latestImported !== undefined && (
-            <section className="border-l-2 border-dashed border-line-strong pl-3.5">
+            <section className="border-s-2 border-dashed border-line-strong ps-3.5">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
                   <FlaskConical aria-hidden="true" className="size-4 text-ink-muted" />

@@ -18,7 +18,7 @@ function Target({ entry }: { readonly entry: AuditLogEntry }) {
   return (
     <span>
       <span className="text-ink-muted">{t(`auditTarget.${entry.targetType}`)}</span>
-      {entry.targetId !== null && <span className="ml-1 font-medium text-ink">{entry.targetId}</span>}
+      {entry.targetId !== null && <span className="ms-1 font-medium text-ink">{entry.targetId}</span>}
     </span>
   );
 }
@@ -38,13 +38,13 @@ export function AuditPage(_props: PageProps) {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <PageHeader title={t('audit.title')} description={t('audit.description')} />
       <section aria-label={t('audit.title')} className="min-w-0">
         <div className="band flex flex-col gap-3 p-4 sm:p-5 lg:flex-row lg:items-center">
           <div className="relative flex-1">
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
-            <TextInput value={query} onChange={setQuery} type="search" ariaLabel={t('audit.search')} placeholder={t('audit.search')} className="pl-9" />
+            <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
+            <TextInput value={query} onChange={setQuery} type="search" ariaLabel={t('audit.search')} placeholder={t('audit.search')} className="ps-9" />
           </div>
           <Segmented
             ariaLabel={t('audit.roleFilter')}
@@ -71,7 +71,7 @@ export function AuditPage(_props: PageProps) {
                   {t('audit.count', { count: entries.length })}
                 </p>
                 <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full text-left text-sm">
+                  <table className="w-full text-start text-sm">
                     <caption className="sr-only">{t('audit.title')}</caption>
                     <thead>
                       <tr className="border-b border-line-subtle text-xs uppercase tracking-wide text-ink-subtle">
@@ -117,7 +117,7 @@ export function AuditPage(_props: PageProps) {
                       <p className="mt-1 text-sm">
                         <Target entry={entry} />
                       </p>
-                      {entry.comment !== null && <p className="mt-1.5 break-words border-l-2 border-line pl-2.5 text-sm text-ink">{entry.comment}</p>}
+                      {entry.comment !== null && <p className="mt-1.5 break-words border-s-2 border-line ps-2.5 text-sm text-ink">{entry.comment}</p>}
                     </li>
                   ))}
                 </ul>

@@ -36,15 +36,15 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
                 <p className="mt-1 text-xs text-ink-muted">{step === undefined ? t('common.noData') : loc(step.detail)}</p>
                 <dl className="mt-3 grid grid-cols-2 gap-1 text-xs">
                   <dt className="text-ink-muted">{t('pipeline.duration')}</dt>
-                  <dd className="text-right font-semibold numeric text-ink">
+                  <dd className="text-end font-semibold numeric text-ink">
                     {step?.durationMs === null || step?.durationMs === undefined ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}
                   </dd>
                   <dt className="text-ink-muted">{t('pipeline.version')}</dt>
-                  <dd className="truncate text-right font-mono text-ink">{step?.componentVersion ?? '—'}</dd>
+                  <dd className="truncate text-end font-mono text-ink">{step?.componentVersion ?? '—'}</dd>
                 </dl>
               </div>
               {index < PIPELINE_STEPS.length - 1 && (
-                <ChevronRight aria-hidden="true" className="absolute -right-5 top-1/2 z-10 hidden size-4 -translate-y-1/2 text-ink-subtle md:block" />
+                <ChevronRight aria-hidden="true" className="absolute -end-5 top-1/2 z-10 hidden size-4 -translate-y-1/2 text-ink-subtle md:block rtl:-scale-x-100" />
               )}
             </li>
           );
@@ -60,7 +60,7 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
               <span className="h-2.5 rounded-full bg-surface-sunken" aria-hidden="true">
                 <span className="block h-full rounded-full bg-primary" style={{ width: `${(((step.durationMs ?? 0) / maxDuration) * 100).toString()}%` }} />
               </span>
-              <span className="text-right font-semibold numeric text-ink">{step.durationMs === null ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}</span>
+              <span className="text-end font-semibold numeric text-ink">{step.durationMs === null ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}</span>
             </li>
           ))}
         </ul>
@@ -88,7 +88,7 @@ export function PipelinePage({ navigate, incidentParam }: PageProps & { readonly
   const run = useDataQuery(`pipeline:${selectedId ?? ''}`, (s) => s.getAgentPipelineRun(selectedId ?? ''), { enabled: selectedId !== null });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader title={t('pipeline.title')} description={t('pipeline.description')} />
       <QueryBoundary query={incidents} loadingLines={8}>
         {() =>
@@ -107,7 +107,7 @@ export function PipelinePage({ navigate, incidentParam }: PageProps & { readonly
                           aria-current={active ? 'true' : undefined}
                           onClick={() => navigate('pipeline', incident.id)}
                           className={cn(
-                            'w-full rounded-lg px-3 py-2.5 text-left transition-colors focus-ring',
+                            'min-h-11 w-full rounded-lg px-3 py-2.5 text-start transition-colors focus-ring',
                             active ? 'bg-primary-soft' : 'hover:bg-surface',
                           )}
                         >

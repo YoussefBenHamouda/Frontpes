@@ -7,13 +7,13 @@
  */
 import { useMemo } from 'react';
 import { ChevronDown, ChevronUp, Siren } from 'lucide-react';
-import type { AnomalyType, GridSnapshot, Incident, IncidentPriority, IncidentStatus, NodeId } from '@/types';
+import type { AnomalyType, GridSnapshot, Incident, IncidentPriority, NodeId } from '@/types';
 import { useDataQuery } from '@/hooks/useDataQuery';
 import { useT } from '@/i18n/useT';
 import { cn } from '@/lib/cn';
+import { isActiveIncident } from '@/lib/incidents';
 import { PRIORITY_SPEC } from '@/components/ui/tones';
 
-const ACTIVE: ReadonlySet<IncidentStatus> = new Set(['awaiting_decision', 'approved', 'dispatched']);
 const CRITICAL_TYPES: ReadonlySet<AnomalyType> = new Set(['outage', 'safety_hazard']);
 const LOAD_TYPES: ReadonlySet<AnomalyType> = new Set(['overload', 'consumption_spike', 'voltage_sag', 'voltage_swell']);
 const PRIORITY_RANK: Readonly<Record<IncidentPriority, number>> = { critical: 3, high: 2, medium: 1, low: 0 };
@@ -30,7 +30,7 @@ export interface UrgentIncident {
 export function rankUrgent(incidents: readonly Incident[], snapshot: GridSnapshot): UrgentIncident[] {
   const ranked: UrgentIncident[] = [];
   for (const incident of incidents) {
-    if (!ACTIVE.has(incident.status)) continue;
+    if (!isActiveIncident(incident)) continue;
     const target = incident.affectedHouseIds[0] ?? incident.nodeId;
     const state = snapshot.nodes[target]?.state;
     const { anomalyType, priority } = incident.ai;
@@ -70,7 +70,7 @@ export function UrgentIncidents({ snapshot, open, onToggle, onLocate }: UrgentIn
         onClick={onToggle}
       >
         <Siren aria-hidden="true" className="map-incidents-icon size-4" />
-        <span className="flex-1 text-left">{t('map.incidents.title')}</span>
+        <span className="flex-1 text-start">{t('map.incidents.title')}</span>
         <span data-tone={count > 0 ? 'confirmed_fault' : 'normal'} className="map-incidents-count numeric">
           {count}
         </span>

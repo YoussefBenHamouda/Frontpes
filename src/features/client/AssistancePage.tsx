@@ -65,7 +65,7 @@ function RequestRow({ request, selected, onSelect }: { readonly request: ClientR
         onClick={onSelect}
         aria-current={selected ? 'true' : undefined}
         className={cn(
-          'request-row group flex w-full items-start gap-3 rounded-xl px-3 py-3 text-left focus-ring',
+          'request-row group flex w-full items-start gap-3 rounded-lg px-3 py-3 text-start focus-ring',
           selected && 'is-selected',
         )}
       >
@@ -224,7 +224,7 @@ function RequestDetail({ request, justSent }: { readonly request: ClientRequest;
       </header>
       <div className="py-5">
         <h3 className="text-eyebrow uppercase text-ink-subtle">{t('assistance.yourDescription')}</h3>
-        <p className="mt-2 whitespace-pre-line break-words border-l-2 border-line pl-3 text-sm leading-relaxed text-ink">{request.description}</p>
+        <p className="mt-2 whitespace-pre-line break-words border-s-2 border-line ps-3 text-sm leading-relaxed text-ink">{request.description}</p>
         <h3 className="mt-6 mb-4 text-eyebrow uppercase text-ink-subtle">{t('assistance.progress')}</h3>
         <RequestTimeline request={request} />
         <p className="text-xs text-ink-subtle">{t('assistance.liveHint')}</p>
@@ -288,7 +288,7 @@ function NewRequestForm({ userId, onCreated }: { readonly userId: PageProps['use
                   role="radio"
                   aria-checked={checked}
                   onClick={() => setCategory(value)}
-                  className={cn('category-tile flex min-h-14 items-center gap-3 rounded-xl px-3 py-2.5 text-left focus-ring', checked && 'is-checked')}
+                  className={cn('category-tile flex min-h-14 items-center gap-3 rounded-xl px-3 py-2.5 text-start focus-ring', checked && 'is-checked')}
                 >
                   <span aria-hidden="true" className="category-icon">
                     <Icon className="size-4" strokeWidth={1.9} />

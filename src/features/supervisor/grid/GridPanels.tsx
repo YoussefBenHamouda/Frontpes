@@ -16,7 +16,7 @@ export function GridBreadcrumbs({ path, onSelect }: { readonly path: readonly Br
           const name = item.level === 'country' ? t('grid.countryName') : item.name;
           return (
             <li key={item.nodeId} className="flex items-center gap-1">
-              {index > 0 && <ChevronRight aria-hidden="true" className="size-4 text-ink-subtle" />}
+              {index > 0 && <ChevronRight aria-hidden="true" className="size-4 text-ink-subtle rtl:-scale-x-100" />}
               {last ? (
                 <span aria-current="location" className="rounded-md px-2 py-1.5 font-semibold text-ink">
                   {name}
@@ -130,7 +130,7 @@ export function GridListView({
           <button
             type="button"
             onClick={() => (node.level === 'house' ? onOpenHouse(node.id) : onDrill(node.id))}
-            className="row-hover flex min-h-14 w-full items-center gap-3 px-2 py-3 text-left focus-ring"
+            className="row-hover flex min-h-14 w-full items-center gap-3 px-2 py-3 text-start focus-ring"
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold text-ink">{place(node.name)}</span>

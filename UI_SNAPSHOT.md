@@ -23,7 +23,7 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 - `numeric`: tabular figures on every kWh, %, count and time.
 - Status badges (`tone-badge`): a 10–12% tint, a 1px tinted border and high-contrast text, always with an icon (state is never shown by colour alone).
 - Six node states: Normal (green), AI anomaly (amber), Confirmed fault (crimson), Power off (near-black), Under investigation (blue), Exporting solar (mint fill, green border and text, sun icon).
-- Provenance badges: Measured, Estimated, Simulated, AI-Generated.
+- Provenance badges: Measured, Estimated, Simulated, AI-Generated. With the mock adapter a "Measured" badge renders as "Simulated" (Measured only when the active service is a real API).
 - Motion: `cubic-bezier(0.22,1,0.36,1)`, 160–220ms hover lifts. `prefers-reduced-motion` disables lifts and flow animations.
 - Targets are at least 44px on mobile (`min-h-11`, `touch-target`). Pages must never overflow horizontally.
 
@@ -35,7 +35,7 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 **App shell** (`src/components/shell/AppShell.tsx`), shared by all roles:
 ```
 ┌──────────────────────── sticky top-0 h-16, max-w-7xl px-4 sm:px-6 ────────────────────────┐
-│ [◆ logo] EnergyMind/role │ nav items (md+, flex-1, scroll-x) │ EN|FR  ☾  🔔*  [avatar ▾]  │
+│ [◆ logo] EnergyMind/role │ nav items (md+, flex-1, scroll-x) │ EN|FR|عربي ☾ 🔔*  [avatar ▾]  │
 └───────────────────────────────────────────────────────────────────────────────────────────┘
 │ main: mx-auto max-w-7xl px-4 sm:px-6 py-6..8                                                │
 └── mobile (<md): fixed bottom tab bar, max-w-lg, items min-h-14, text-[0.7rem] ─────────────┘
@@ -46,7 +46,7 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 - Avatar menu (`RoleSwitcher`): 2rem portrait avatars (`RoleAvatar`, size sm) for Client, Supervisor and Admin, then "Reset demo data" and "Sign out".
 - The reset icon button shows in the bar for Supervisor and Admin only.
 - Toasts appear bottom-right on md+ and bottom-centre above the tab bar on mobile, `max-w-sm`.
-- Width: nav labels show from 1280px (`xl`); below that the nav is icons only. Checked in FR at 1280px for all three roles: no overflow (Client is tightest, about 40px spare before the EN|FR toggle).
+- Width: nav labels show from 1280px (`xl`); below that the nav is icons only. Checked in FR at 1280px for all three roles: no overflow (Client is tightest, about 40px spare before the language toggle).
 
 ---
 
@@ -265,7 +265,7 @@ grid lg:[11.5rem | 1fr], gap-8
 ---
 
 ## 7. Shift Supervisor (visual harmonization only; layout unchanged)
-Role: Shift Supervisor (Amine Ben Salem) · Nav: Grid Map · Capacity · Incidents · Test & Simulation
+Role: Shift Supervisor (Amine Ben Salem) · Nav: Grid Map · Capacity · Incidents
 
 ### 7.1 Grid Map — `src/features/supervisor/grid/GridPage.tsx` + `src/features/supervisor/map/TunisiaGridMap.tsx` (+ gridScene [lazy Three.js chunk], mapGeo, mapMeta, mapTheme, GridPanels, HouseDrawer, NodeHoverCard, GridSearch)
 Route: `#/grid/{nodeId?}`
@@ -361,7 +361,7 @@ Route: `#/incidents/INC-xxxx`
 - There is no raw SHAP JSON and no physics or evidence card.
 - Every decision writes an audit entry and updates the Client view immediately.
 
-### 7.5 Test & Simulation — `src/features/simulation/SimulationPage.tsx` (shared with Admin)
+### 7.5 Test & Simulation — `src/features/simulation/SimulationPage.tsx` (Admin only; a supervisor opening #/simulation is redirected to #/grid)
 Route: `#/simulation`
 ```
 ┌ PageHeader + [Simulated] notice alert ──────────────────────────────────────────────┐
@@ -453,3 +453,22 @@ Route: `#/audit`
 - L5 Street diorama: plinth with a soft fade edge, asphalt roads with lane dashes, curbs, sidewalks and crosswalks, parcels (fields/palms/trees on vacant lots). Four styles: urban towers/blocks, coastal white villas with blue accents, rural farmhouses with courtyard walls, Saharan ochre oasis houses with stepped upper floors and palms. Poste MT/BT kiosk with a fenced yard and pulsing beacon; LV poles, conductors and service drops with pulses (reversed from PV prosumers, none for unconnected lots, fault tone on faulted streets). Connectivity labels: "Smart AMI", "Electrified — No AMI / Électrifié — Sans AMI", "Unconnected / Non raccordé". Labels: transformer pill plus only the hovered, selected or incident building pill.
 - Urgent incidents "Locate": resolves the home to zone → governorate → delegation → sector and flies straight into the L5 diorama with the stand-in building ringed and an "Incident · House N · state" pill (click opens the home drawer).
 - Legend adds keys for dispatch-zone tint, border ties, postes sources, Poste MT/BT kiosk and smart meter.
+
+## Grid map — National Overview, L1–L4 hover cards, and status legend (update, 2026-12-06)
+- **National Overview (`TierOverview.tsx` `NationalStrip`):** shown in the L1 HUD with three hairline-separated columns — Regional health (`nominal/total` nominal + status chips), Demand (`MW` + Solar PV `MW` and producing sites), and Alerts & coverage (singular/plural active incident count + Smart AMI / Legacy / Unconnected % shares), plus a `simulated` footer.
+- **L1–L4 Hover Cards (`ZoneCard` in `TierOverview.tsx`, `TierCard` in `TunisiaGridMap.tsx`):** backend-strict clamped glass tooltips showing operational status badge (`--map-tier-*` dot), child count + status chips (L1–L3), load, PV export & producing sites, rated MVA & utilization %, connectivity breakdown, singular/plural active incident count, and `simulated` / `legacy load estimated` / `Click to open` footer.
+- **Status Legend:** `Surface colour = operational status` with 5 status dots and descriptions (Critical, Stress, Nominal, Legacy, Unconnected) matching the 3D relief surface colours.
+
+
+### Phase 2 addendum (Arabic / mobile)
+- Language switcher: EN / FR / عربي. Arabic sets `dir="rtl"`: nav, drawers, HUD anchoring and bottom tabs mirror; charts and the Grid Map canvas stay left-to-right.
+- Grid Map below 768 px: breadcrumb + levels + stats collapse into one summary chip (level name + active incidents) that expands on tap; search sits on its own row; bottom-tab labels wrap to two lines; interactive controls are at least 44 px (Brush traveller hidden on phones).
+
+### Phase 4 addendum (design polish, 2026-12-06)
+- **State palette (`index.css`):** Normal is now a calm slate neutral (`--st-normal-*`), no longer green, so it never competes with Exporting solar (mint/forest) or alerts. Success (resolved, saved) keeps the green through new `--ok-*` tokens behind `--color-success*`. Map surfaces use dedicated `--map-tier-*` values: Normal slate, Stress a lighter amber (light) or muted bronze (dark, no luminous mustard), Critical crimson, Legacy and Unconnected neutrals. Colour is still paired with icon and label everywhere. Text pairs: Normal ink on soft 6.8:1 light / 8.2:1 dark, white on fill 5.4:1, dark-on-fill 6.1:1.
+- **Grid Map level 1 framing:** the national panel is a single narrow column (16rem metrics) on desktop (>=768px), so the camera frames Tunisia beside it instead of below it; the country is about 20% taller on screen at 1440x900. Phones are unchanged (the stacked HUD chips set the limit).
+- **Relief legend:** the legend panel opens with a "Flatten relief" switch whose description reads "Height = feeder load. Taller areas carry more HTA feeder load; it is not altitude." The switch flattens every plateau to base height; it is independent of the 2D/3D camera button.
+- **Consumption hourly chart:** the running hour is a solid dot with a halo at the end of the line, joined to the last complete hour by a dashed link. A legend line below the chart reads "Hour in progress" and the tooltip says "Hour in progress · so far".
+- **Energy Report outline:** below lg the section outline is a sticky bar under the app header (top-16, glass background, hairline border); the active chip scrolls into view. On lg it stays the sticky left rail.
+- **Loading:** every lazy page uses `PageSkeleton` (title, lead, 3-up KPI row, main block); the Grid Map uses a full-bleed variant.
+- **Consistency fixes:** admin pages and Incident Detail page rhythm `space-y-5/6` -> `space-y-8` (same as Incidents, Capacity, Simulation); filter chips font 0.8125rem in Advisor and Incidents (was text-xs / text-sm, Consumption and Capacity already used 0.8125rem); Assistance request rows `rounded-xl` -> `rounded-lg` (all other list rows).

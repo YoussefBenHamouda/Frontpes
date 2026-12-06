@@ -6,6 +6,8 @@
  * - optional previous-period overlay
  * - full mode: drag across the plot to zoom, Brush to select a range, reset
  */
+import { MOBILE_QUERY, useMediaQuery } from '@/hooks/useMediaQuery';
+import { effectiveProvenance } from '@/lib/provenance';
 import { useId, useMemo, useState, type ReactElement } from 'react';
 import {
   Area,
@@ -46,6 +48,8 @@ export interface TimelineDatum {
   readonly settled: number | null;
   /** The running total of the bucket still being measured (drawn as an open marker, not joined to the line). */
   readonly running: number | null;
+  /** Dashed link from the last complete hour to the running hour (drawn so the marker sits at the end of the line). */
+  readonly bridge: number | null;
   readonly variation: Variation;
   readonly provenance: Provenance;
 }
@@ -72,7 +76,7 @@ interface TimelineChartProps {
 export function buildTimeline(series: ConsumptionSeries, previous: readonly (number | null)[] | null | undefined): TimelineDatum[] {
   const now = Date.now();
   const stats = seriesStats(completePoints(series.points, series.bucket, now));
-  return series.points.map((point, index) => ({
+  const datums: TimelineDatum[] = series.points.map((point, index) => ({
     index,
     start: point.start,
     kwh: point.kwh,
@@ -81,9 +85,21 @@ export function buildTimeline(series: ConsumptionSeries, previous: readonly (num
     partial: point.kwh !== null && isIncomplete(point, series.bucket, now),
     settled: point.kwh !== null && isIncomplete(point, series.bucket, now) ? null : point.kwh,
     running: point.kwh !== null && isIncomplete(point, series.bucket, now) ? point.kwh : null,
+    bridge: null,
     variation: point.isPeak || isIncomplete(point, series.bucket, now) ? null : variationOf(point.kwh, stats),
     provenance: point.provenance,
   }));
+  // Link the last complete hour to the running hour so the open marker ends the line instead of floating.
+  const runningAt = datums.findIndex((datum) => datum.running !== null);
+  if (runningAt > 0) {
+    const before = datums[runningAt - 1];
+    const at = datums[runningAt];
+    if (before !== undefined && at !== undefined && before.settled !== null) {
+      datums[runningAt - 1] = { ...before, bridge: before.settled };
+      datums[runningAt] = { ...at, bridge: at.running };
+    }
+  }
+  return datums;
 }
 
 export function TimelineChart({ series, previous = null, height = 300, compact = false, range = null, onRangeChange }: TimelineChartProps) {
@@ -92,6 +108,7 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
   const data = useMemo(() => buildTimeline(series, previous), [series, previous]);
   const [drag, setDrag] = useState<{ readonly from: number; readonly to: number } | null>(null);
   const hourly = series.bucket === 'hour';
+  const hasRunning = data.some((datum) => datum.running !== null);
 
   const formatTick = (iso: string): string => (hourly ? fmt.hour(iso) : series.view === 'weekly' ? fmt.weekday(iso) : fmt.dayMonth(iso));
   const formatTitle = (iso: string): string => (hourly ? `${fmt.dayMonth(iso)} · ${fmt.hour(iso)}` : fmt.date(iso));
@@ -107,10 +124,10 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
       <ChartTooltipCard title={formatTitle(datum.start)}>
         <TooltipRow swatch={datum.isPeak ? CHART_COLORS.peak : CHART_COLORS.load} label={t('consumption.energy')} value={kwhText(datum.kwh)} />
         {previous !== null && <TooltipRow swatch={CHART_COLORS.previous} label={t('timeline.previousPeriod')} value={kwhText(datum.previous)} />}
-        {datum.partial && <p className="text-ink-muted">{t('heatmap.soFar')}</p>}
+        {datum.partial && <p className="text-ink-muted">{hourly ? `${t('timeline.hourInProgress')} · ${t('heatmap.soFar')}` : t('heatmap.soFar')}</p>}
         {datum.isPeak && <p className="font-medium text-warning-ink">{t('consumption.peakMarker')}</p>}
         {datum.variation !== null && <p className="font-medium text-ink">{t(`timeline.variation.${datum.variation}`)}</p>}
-        <p className="pt-0.5 text-xs text-ink-subtle">{t(`provenance.${datum.provenance}`)}</p>
+        <p className="pt-0.5 text-xs text-ink-subtle">{t(`provenance.${effectiveProvenance(datum.provenance)}`)}</p>
       </ChartTooltipCard>
     );
   };
@@ -139,10 +156,17 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
     const candidate = props as { cx?: number; cy?: number; index?: number };
     const key = `running-${String(candidate.index ?? 0)}`;
     if (typeof candidate.cx !== 'number' || typeof candidate.cy !== 'number') return <g key={key} />;
-    return <circle key={key} cx={candidate.cx} cy={candidate.cy} r={4} fill="var(--surface)" stroke={CHART_COLORS.load} strokeWidth={1.75} strokeDasharray="2.5 2" />;
+    return (
+      <g key={key}>
+        <circle cx={candidate.cx} cy={candidate.cy} r={7} fill={CHART_COLORS.load} fillOpacity={0.16} />
+        <circle cx={candidate.cx} cy={candidate.cy} r={4} fill={CHART_COLORS.load} stroke="var(--surface)" strokeWidth={1.5} />
+      </g>
+    );
   };
 
   const interactive = !compact && onRangeChange !== undefined;
+  // The Brush travellers are 10 px wide and cannot meet the 44 px touch target, so phones drag-zoom the plot instead.
+  const mobile = useMediaQuery(MOBILE_QUERY);
   const lastIndex = Math.max(0, data.length - 1);
   const startIndex = range?.startIndex ?? 0;
   const endIndex = range?.endIndex ?? lastIndex;
@@ -212,6 +236,7 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
                 connectNulls={false}
               />
             ) : null}
+            {hourly && hasRunning && <Line dataKey="bridge" stroke={CHART_COLORS.load} strokeWidth={2.25} strokeDasharray="3 3" dot={false} activeDot={false} legendType="none" isAnimationActive={false} connectNulls />}
             {hourly && <Line dataKey="running" stroke="none" dot={renderRunningDot} activeDot={false} legendType="none" isAnimationActive={false} />}
             {hourly ? null : (
               <Bar dataKey="kwh" radius={[4, 4, 0, 0]} maxBarSize={compact ? 22 : 34} isAnimationActive={false}>
@@ -235,7 +260,7 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
                 strokeOpacity={0.4}
               />
             )}
-            {interactive && data.length > 8 && (
+            {interactive && data.length > 8 && !mobile && (
               <Brush
                 dataKey="start"
                 height={26}
@@ -255,6 +280,12 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      {hourly && hasRunning && (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-muted">
+          <span aria-hidden="true" className="inline-block size-2.5 rounded-full bg-chart-load ring-2 ring-chart-load/20" />
+          {t('timeline.hourInProgress')}
+        </p>
+      )}
       <ChartDataTable
         caption={t('consumption.tableCaption')}
         headers={[t('consumption.period'), t('consumption.energy')]}

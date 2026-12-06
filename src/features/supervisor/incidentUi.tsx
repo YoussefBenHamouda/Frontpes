@@ -1,5 +1,5 @@
 import { Bot, FlaskConical, UserRound, type LucideIcon } from 'lucide-react';
-import type { IncidentSource, IncidentStatus } from '@/types';
+import type { IncidentSource } from '@/types';
 import { useT } from '@/i18n/useT';
 import { ToneBadge } from '@/components/ui/Badges';
 
@@ -18,8 +18,7 @@ export function SourceBadge({ source }: { readonly source: IncidentSource }) {
   );
 }
 
-export const ACTIVE_INCIDENT_STATUSES: readonly IncidentStatus[] = ['awaiting_decision', 'approved', 'dispatched'];
-export const CLOSED_INCIDENT_STATUSES: readonly IncidentStatus[] = ['resolved', 'rejected'];
+export { ACTIVE_INCIDENT_STATUSES, CLOSED_INCIDENT_STATUSES } from '@/lib/incidents';
 
 /** Semicircular confidence gauge (0–1). Value is also printed as text. */
 export function ConfidenceGauge({ value }: { readonly value: number }) {

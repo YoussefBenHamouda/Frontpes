@@ -87,7 +87,7 @@ export function DecisionBar({ incident, actor }: { readonly incident: Incident; 
                     decide.reset();
                   }}
                   className={cn(
-                    'flex min-h-12 items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors focus-ring',
+                    'flex min-h-12 items-start gap-3 rounded-xl border px-3 py-2.5 text-start transition-colors focus-ring',
                     active ? 'border-primary bg-primary-soft' : 'border-transparent hover:bg-surface',
                   )}
                 >

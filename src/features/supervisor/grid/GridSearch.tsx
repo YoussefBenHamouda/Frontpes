@@ -53,7 +53,7 @@ export function GridSearch({ onSelect }: { readonly onSelect: (result: NodeSearc
 
   return (
     <div className="relative w-full sm:w-80">
-      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
+      <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
       <input
         ref={inputRef}
         id={id}
@@ -74,7 +74,7 @@ export function GridSearch({ onSelect }: { readonly onSelect: (result: NodeSearc
         onFocus={() => setOpen(true)}
         onBlur={() => window.setTimeout(() => setOpen(false), 120)}
         onKeyDown={onKeyDown}
-        className="min-h-11 w-full rounded-lg border border-line bg-surface pl-9 pr-9 text-sm text-ink placeholder:text-ink-subtle focus-visible:border-primary focus-ring [&::-webkit-search-cancel-button]:hidden"
+        className="min-h-11 w-full rounded-lg border border-line bg-surface ps-9 pe-9 text-sm text-ink placeholder:text-ink-subtle focus-visible:border-primary focus-ring [&::-webkit-search-cancel-button]:hidden"
       />
       {text !== '' && (
         <button
@@ -84,7 +84,7 @@ export function GridSearch({ onSelect }: { readonly onSelect: (result: NodeSearc
             setText('');
             inputRef.current?.focus();
           }}
-          className="absolute right-1 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-ink-subtle hover:text-ink focus-ring"
+          className="absolute end-1 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-ink-subtle hover:text-ink focus-ring"
         >
           <X aria-hidden="true" className="size-4" />
         </button>

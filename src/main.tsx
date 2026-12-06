@@ -1,10 +1,12 @@
 import '@fontsource-variable/inter';
+import '@fontsource-variable/noto-sans-arabic';
 import './index.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { registerDataService } from '@/services/dataService';
 import { createFutureApiAdapter } from '@/services/futureApiAdapter';
 import { createMockAdapter } from '@/services/mockAdapter';
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
 import { App } from './App';
 
 // The only place that knows which adapter is active.
@@ -21,6 +23,8 @@ if (container === null) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary fullPage>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );

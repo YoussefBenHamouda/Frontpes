@@ -17,7 +17,7 @@
        * Pre-paint preference restore (avoids a light-theme flash for dark-mode users).
        * Contract with src/store/useDemoStore.ts (Phase 1C):
        *   persist name  = "steg-energymind-demo"
-       *   state path    = state.preferences.{ theme: "light" | "dark", language: "en" | "fr" }
+       *   state path    = state.preferences.{ theme: "light" | "dark", language: "en" | "fr" | "ar" }
        */
       (function () {
         try {
@@ -29,6 +29,10 @@
           var root = document.documentElement;
           if (prefs.theme === 'dark') root.classList.add('dark');
           if (prefs.language === 'fr') root.lang = 'fr';
+          if (prefs.language === 'ar') {
+            root.lang = 'ar';
+            root.dir = 'rtl';
+          }
         } catch (error) {
           /* Storage blocked or payload corrupt: keep light/EN defaults; the store's migrate() repairs it. */
         }

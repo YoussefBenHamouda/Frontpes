@@ -28,6 +28,8 @@ function chunkFor(id: string): string | undefined {
 }
 
 export default defineConfig({
+  // GitHub Pages serves the app under /<repo>/; the deploy workflow sets VITE_BASE. The hash router needs no rewrites.
+  base: process.env.VITE_BASE ?? '/',
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

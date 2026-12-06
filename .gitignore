@@ -13,3 +13,16 @@ npm-debug.log*
 
 # Local browser-automation output
 .playwright-mcp/
+
+# Demo video temporary clips and Playwright deps
+demo/clips/
+demo/*.webm
+demo/temp_edit/
+demo/node_modules/
+
+# Local screenshots (untracked; history not rewritten)
+screenshots/
+
+# Playwright
+playwright-report/
+test-results/

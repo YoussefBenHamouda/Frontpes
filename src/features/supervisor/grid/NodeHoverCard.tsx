@@ -43,7 +43,7 @@ function Row({ label, children }: { readonly label: string; readonly children: R
   return (
     <>
       <dt className="truncate">{label}</dt>
-      <dd className="text-right font-medium numeric text-ink">{children}</dd>
+      <dd className="text-end font-medium numeric text-ink">{children}</dd>
     </>
   );
 }

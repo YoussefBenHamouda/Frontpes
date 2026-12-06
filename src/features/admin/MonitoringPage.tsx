@@ -23,7 +23,7 @@ export function MonitoringPage(_props: PageProps) {
   const health = useDataQuery('service-health', (s) => s.listServiceHealth(), { refreshIntervalMs: REFRESH_MS });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader
         title={t('monitoring.title')}
         description={t('monitoring.description')}

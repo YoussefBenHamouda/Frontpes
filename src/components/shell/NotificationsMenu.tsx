@@ -81,14 +81,14 @@ export function NotificationsMenu({ user, onOpenRequest }: NotificationsMenuProp
       >
         <Bell aria-hidden="true" className="size-[1.125rem]" strokeWidth={1.75} />
         {unread > 0 && (
-          <span aria-hidden="true" className="numeric absolute right-1.5 top-1.5 inline-flex min-w-4 items-center justify-center rounded-full border-2 border-surface bg-primary px-1 text-[0.625rem] font-semibold leading-3 text-primary-fg">
+          <span aria-hidden="true" className="numeric absolute end-1.5 top-1.5 inline-flex min-w-4 items-center justify-center rounded-full border-2 border-surface bg-primary px-1 text-[0.625rem] font-semibold leading-3 text-primary-fg">
             {unread}
           </span>
         )}
       </button>
 
       {open && (
-        <div id={menuId} role="dialog" aria-label={t('notifications.title')} className="card absolute right-0 top-full z-40 mt-2 w-[min(22rem,calc(100vw-2rem))] animate-rise-in overflow-hidden shadow-raised">
+        <div id={menuId} role="dialog" aria-label={t('notifications.title')} className="card absolute end-0 top-full z-40 mt-2 w-[min(22rem,calc(100vw-2rem))] animate-rise-in overflow-hidden shadow-raised">
           <div className="hairline flex items-center justify-between border-b px-4 py-3">
             <p className="text-sm font-semibold text-ink">{t('notifications.title')}</p>
             <p className="text-xs text-ink-subtle">{t('notifications.scope')}</p>
@@ -108,7 +108,7 @@ export function NotificationsMenu({ user, onOpenRequest }: NotificationsMenuProp
                       setOpen(false);
                       onOpenRequest(request.id);
                     }}
-                    className="flex w-full flex-col gap-1.5 rounded-lg px-2.5 py-2.5 text-left transition-colors hover:bg-surface-hover focus-ring"
+                    className="flex w-full flex-col gap-1.5 rounded-lg px-2.5 py-2.5 text-start transition-colors hover:bg-surface-hover focus-ring"
                   >
                     <span className="flex w-full items-center justify-between gap-2">
                       <span className="truncate text-sm font-semibold text-ink">{t(`requestCategory.${request.category}`)}</span>

@@ -177,7 +177,7 @@ export function ZoneCard({ title, status, childLabel, childStatus, metrics, x, y
         {drillable && (
           <span className="map-hc-drill">
             {t('map.hc.drill')}
-            <ChevronRight aria-hidden="true" className="size-3" />
+            <ChevronRight aria-hidden="true" className="size-3 rtl:-scale-x-100" />
           </span>
         )}
       </p>

@@ -176,14 +176,14 @@ function ArrayControls({ config, onChange }: { readonly config: ArrayConfig; rea
           onChange={(panelCount) => onChange({ ...config, panelCount })}
         />
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs text-ink-muted">{t('advisor.presetsLabel')}</span>
+          <span className="me-1 text-xs text-ink-muted">{t('advisor.presetsLabel')}</span>
           {PANEL_COUNT_PRESETS.map((preset) => (
             <button
               key={preset}
               type="button"
               aria-pressed={config.panelCount === preset}
               onClick={() => onChange({ ...config, panelCount: preset })}
-              className={cn('numeric min-h-9 rounded-full border px-3 text-xs font-medium focus-ring max-md:min-h-11', config.panelCount === preset ? 'border-primary bg-primary-soft text-primary' : 'border-line text-ink-muted hover:bg-surface-hover')}
+              className={cn('numeric min-h-9 rounded-full border px-3 text-[0.8125rem] font-medium focus-ring max-md:min-h-11', config.panelCount === preset ? 'border-primary bg-primary-soft text-primary' : 'border-line text-ink-muted hover:bg-surface-hover')}
             >
               {t('advisor.panelsCount', { count: preset })}
             </button>
@@ -387,7 +387,7 @@ function Concepts() {
           <details key={concept} className="group py-1">
             <summary className="flex min-h-11 list-none items-center justify-between gap-3 text-[0.8125rem] font-medium text-ink focus-ring [&::-webkit-details-marker]:hidden">
               {t(`advisor.concept.${concept}.title`)}
-              <ArrowRight aria-hidden="true" className="size-3.5 text-ink-subtle transition-transform group-open:rotate-90" />
+              <ArrowRight aria-hidden="true" className="size-3.5 text-ink-subtle transition-transform group-open:rotate-90 rtl:-scale-x-100" />
             </summary>
             <p className="pb-3 text-[0.8125rem] leading-relaxed text-ink-muted">{t(`advisor.concept.${concept}.body`)}</p>
           </details>
@@ -638,7 +638,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
                     }}
                   >
                     {t('advisor.next')}
-                    <ArrowRight aria-hidden="true" className="size-4" />
+                    <ArrowRight aria-hidden="true" className="size-4 rtl:-scale-x-100" />
                   </Button>
                 ) : (
                   <Button variant="primary" icon={Check} onClick={() => setSetupDone(true)}>
@@ -687,7 +687,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
 
           <InlineAlert tone="estimated" icon={GraduationCap}>
             <strong className="font-semibold">{t('advisor.disclaimerTitle')}</strong> {t('advisor.disclaimerBody')}
-            <ul className="mt-2 list-disc space-y-1 pl-4 text-xs marker:text-ink-subtle">
+            <ul className="mt-2 list-disc space-y-1 ps-4 text-xs marker:text-ink-subtle">
               <li>{t('advisor.assumptionYield')}</li>
               <li>{t('advisor.assumptionProfile')}</li>
               <li>{t('advisor.assumptionOrientation')}</li>

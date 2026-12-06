@@ -18,12 +18,21 @@ function readHash(): string {
   return window.location.hash;
 }
 
+/** Decodes one path segment; a malformed escape (e.g. `%E0%A4%A`) yields null instead of throwing. */
+function safeDecode(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
+
 export function parseHash(hash: string): HashRoute {
   const parts = hash.replace(/^#\/?/, '').split('/').filter((part) => part !== '');
-  return {
-    section: decodeURIComponent(parts[0] ?? ''),
-    param: parts[1] === undefined ? null : decodeURIComponent(parts[1]),
-  };
+  const section = safeDecode(parts[0] ?? '');
+  // A malformed section makes the whole route empty so the app falls back to the role's default section.
+  if (section === null) return { section: '', param: null };
+  return { section, param: parts[1] === undefined ? null : safeDecode(parts[1]) };
 }
 
 export function buildHash(section: string, param: string | null = null): string {

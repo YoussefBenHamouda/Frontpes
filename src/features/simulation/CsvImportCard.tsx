@@ -146,7 +146,7 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
             {report.fileIssues.length > 0 && (
               <InlineAlert tone={report.isImportable ? 'ai_anomaly' : 'confirmed_fault'}>
                 <p className="font-semibold">{report.isImportable ? t('csv.fileWarnings') : t('csv.fileBlocked')}</p>
-                <ul className="mt-1 list-disc pl-5">
+                <ul className="mt-1 list-disc ps-5">
                   {report.fileIssues.map((issue, index) => (
                     <li key={`${issue.code}-${index.toString()}`}>
                       <IssueText issue={issue} />
@@ -162,17 +162,17 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
                   {t('csv.acceptedPreview', { shown: Math.min(PREVIEW_ROWS, report.accepted.length), total: report.accepted.length })}
                 </h3>
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[40rem] text-left text-sm">
+                  <table className="w-full min-w-[40rem] text-start text-sm">
                     <thead className="border-b border-line-subtle text-xs text-ink-muted">
                       <tr>
                         <th scope="col" className="px-3 py-2 font-semibold">{t('csv.col.line')}</th>
                         <th scope="col" className="px-3 py-2 font-semibold">{t('csv.col.meter')}</th>
                         <th scope="col" className="px-3 py-2 font-semibold">{t('csv.col.house')}</th>
                         <th scope="col" className="px-3 py-2 font-semibold">{t('csv.col.timestamp')}</th>
-                        <th scope="col" className="px-3 py-2 text-right font-semibold">{t('csv.col.power')}</th>
-                        <th scope="col" className="px-3 py-2 text-right font-semibold">{t('csv.col.energy')}</th>
-                        <th scope="col" className="px-3 py-2 text-right font-semibold">{t('csv.col.voltage')}</th>
-                        <th scope="col" className="px-3 py-2 text-right font-semibold">{t('csv.col.export')}</th>
+                        <th scope="col" className="px-3 py-2 text-end font-semibold">{t('csv.col.power')}</th>
+                        <th scope="col" className="px-3 py-2 text-end font-semibold">{t('csv.col.energy')}</th>
+                        <th scope="col" className="px-3 py-2 text-end font-semibold">{t('csv.col.voltage')}</th>
+                        <th scope="col" className="px-3 py-2 text-end font-semibold">{t('csv.col.export')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line-subtle">
@@ -182,10 +182,10 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
                           <td className="px-3 py-2 font-mono text-xs text-ink">{row.meterId}</td>
                           <td className="px-3 py-2 text-ink">{row.houseId}</td>
                           <td className="whitespace-nowrap px-3 py-2 text-ink">{fmt.dateTime(row.timestamp)}</td>
-                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.activePowerKw, 2)}</td>
-                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.energyKwh, 2)}</td>
-                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.voltageV, 1)}</td>
-                          <td className="px-3 py-2 text-right numeric text-ink">{row.exportKw === null ? '—' : fmt.number(row.exportKw, 2)}</td>
+                          <td className="px-3 py-2 text-end numeric text-ink">{fmt.number(row.activePowerKw, 2)}</td>
+                          <td className="px-3 py-2 text-end numeric text-ink">{fmt.number(row.energyKwh, 2)}</td>
+                          <td className="px-3 py-2 text-end numeric text-ink">{fmt.number(row.voltageV, 1)}</td>
+                          <td className="px-3 py-2 text-end numeric text-ink">{row.exportKw === null ? '—' : fmt.number(row.exportKw, 2)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -199,7 +199,7 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
                 <h3 className="mb-2 text-sm font-semibold text-ink">{t('csv.rejectedTitle', { count: report.rejected.length })}</h3>
                 <ul className="row-list max-h-72 overflow-y-auto">
                   {report.rejected.map((row) => (
-                    <li key={row.line} data-tone="confirmed_fault" className="tone-border border-l-2 py-2.5 pl-3">
+                    <li key={row.line} data-tone="confirmed_fault" className="tone-border border-s-2 py-2.5 ps-3">
                       <p className="text-xs font-semibold text-ink">{t('csv.lineNumber', { line: row.line })}</p>
                       <p className="mt-1 truncate font-mono text-xs text-ink-muted" title={row.rawLine}>
                         {row.rawLine}

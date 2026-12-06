@@ -204,6 +204,10 @@ function TipIllustration({ tip }: { readonly tip: EcoTipId }) {
 function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport; readonly navigate: PageProps['navigate'] }) {
   const { t, fmt } = useT();
   const active = useActiveSection();
+  // Keep the active chip visible in the horizontally scrolling mobile outline (no vertical page scroll).
+  useEffect(() => {
+    document.querySelector('.report-nav-link.is-active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active]);
   const monthLabel = fmt.monthYear(yearMonthToIso(report.month));
 
   const extremes = useMemo(() => {
@@ -251,8 +255,9 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
         <p className="mt-5 text-xs text-ink-subtle">{t('report.basedOn')}</p>
       </header>
 
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[11.5rem_minmax(0,1fr)]">
-        <nav aria-label={t('report.navLabel')} className="report-nav lg:sticky lg:top-24 lg:self-start">
+      {/* Below lg this is a block (not a grid) so the sticky outline stays pinned for the whole report. */}
+      <div className="space-y-6 lg:grid lg:grid-cols-[11.5rem_minmax(0,1fr)] lg:gap-8 lg:space-y-0">
+        <nav aria-label={t('report.navLabel')} className="report-nav sticky top-16 z-20 -mx-4 border-b border-line-subtle bg-canvas/90 px-4 py-1 backdrop-blur sm:-mx-6 sm:px-6 lg:top-24 lg:mx-0 lg:self-start lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
           <ol className="flex gap-1 overflow-x-auto scrollbar-none lg:flex-col">
             {SECTIONS.map((section, index) => (
               <li key={section} className="shrink-0">
@@ -260,7 +265,7 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                   type="button"
                   onClick={() => goTo(section)}
                   aria-current={active === section ? 'true' : undefined}
-                  className={cn('report-nav-link flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm focus-ring', active === section && 'is-active')}
+                  className={cn('report-nav-link flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-sm focus-ring', active === section && 'is-active')}
                 >
                   <span className="numeric text-xs text-ink-subtle">{String(index + 1).padStart(2, '0')}</span>
                   <span className="whitespace-nowrap lg:whitespace-normal lg:leading-snug">{t(`report.section.${section}`)}</span>
@@ -273,16 +278,16 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
         <div className="min-w-0 space-y-14">
           <ReportSection id="overview" index={1} title={t('report.section.overview')}>
             <div className="grid grid-cols-1 gap-6 sm:grid-cols-[1.4fr_1fr_1fr] sm:gap-0">
-              <div className="sm:pr-6">
+              <div className="sm:pe-6">
                 <Figure label={t('report.total')} value={report.totalKwh === null ? null : fmt.number(report.totalKwh, 0)} unit={t('unit.kwh')} emphasis note={<ChangeNote changePct={report.changePct} />} />
                 {report.previousMonthKwh !== null && (
                   <p className="numeric mt-2 text-xs text-ink-subtle">{t('report.previousValue', { value: fmt.number(report.previousMonthKwh, 0) })}</p>
                 )}
               </div>
-              <div className="hairline sm:border-l sm:px-6">
+              <div className="hairline sm:border-s sm:px-6">
                 <Figure label={t('report.dailyAverage')} value={report.dailyAverageKwh === null ? null : fmt.number(report.dailyAverageKwh, 1)} unit={t('unit.kwh')} note={t('report.perDay')} />
               </div>
-              <div className="hairline sm:border-l sm:px-6">
+              <div className="hairline sm:border-s sm:px-6">
                 <Figure label={t('report.eveningShare')} value={evening === null ? null : fmt.percent(evening, 0)} note={t('report.eveningShareHint')} />
               </div>
             </div>
@@ -313,7 +318,7 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
 
           <ReportSection id="patterns" index={3} title={t('report.section.patterns')} lead={t('report.patternsLead')}>
             <div className="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2">
-              <article className="border-l-2 border-line-subtle pl-5">
+              <article className="border-s-2 border-line-subtle ps-5">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <CalendarDays aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
                   {t('report.peakDayTitle')}
@@ -334,7 +339,7 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                 )}
               </article>
 
-              <article className="border-l-2 border-line-subtle pl-5">
+              <article className="border-s-2 border-line-subtle ps-5">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <MoonStar aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
                   {t('report.eveningTitle')}
@@ -361,7 +366,7 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                 )}
               </article>
 
-              <article className="border-l-2 border-line-subtle pl-5 md:col-span-2">
+              <article className="border-s-2 border-line-subtle ps-5 md:col-span-2">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                     <Users aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
@@ -405,11 +410,11 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                     <h3 className="mt-1 text-base font-semibold tracking-[-0.01em] text-ink">{t(`ecoTip.${tip}.title`)}</h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">{t(`ecoTip.${tip}.body`)}</p>
                     <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="border-l-2 border-line py-0.5 pl-3.5">
+                      <div className="border-s-2 border-line py-0.5 ps-3.5">
                         <p className="text-eyebrow uppercase text-ink-subtle">{t('report.tipWhy')}</p>
                         <p className="mt-1 text-[0.8125rem] leading-relaxed text-ink">{t(`ecoTip.${tip}.why`)}</p>
                       </div>
-                      <div className="border-l-2 border-primary py-0.5 pl-3.5">
+                      <div className="border-s-2 border-primary py-0.5 ps-3.5">
                         <p className="text-eyebrow uppercase text-primary">{t('report.tipAction')}</p>
                         <p className="mt-1 text-[0.8125rem] leading-relaxed text-ink">{t(`ecoTip.${tip}.action`)}</p>
                       </div>
@@ -446,7 +451,7 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                 <p className="mt-4 text-xs text-ink-subtle">{t('report.objectiveNote')}</p>
               </article>
 
-              <article className="border-l-2 border-line-subtle pl-5">
+              <article className="border-s-2 border-line-subtle ps-5">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <ListChecks aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
                   {t('report.planTitle')}

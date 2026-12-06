@@ -1,5 +1,7 @@
 # STEG EnergyMind — Site Audit & Unfiltered Critique
 
+> **Historical snapshot.** Written before Phases 1–3 (router and error-boundary fixes, single incident source, honest badges, Arabic/RTL, tests, CI). Several risks below are now resolved; the current state is in `PROJECT_STATUS.md`, which wins on any disagreement.
+
 _Written 2026-12-06 against branch `v4-grid-map-green-advisor` (base `bf23e95`) plus this session's working-tree changes._
 
 **How to read this.** Everything marked *verified* was read in code or checked by a script in this session. Everything marked *not verified* is inferred from the repo docs or from structure and was not run. Mobile (375 px), contrast ratios and runtime performance were **not measured** in this session, so the critique of them is a risk list, not a finding.

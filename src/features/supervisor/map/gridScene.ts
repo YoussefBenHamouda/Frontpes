@@ -457,6 +457,7 @@ export class GridScene {
   private time = 0;
   private width = 1;
   private height = 1;
+  private flatRelief = false;
   private disposed = false;
 
   constructor(container: HTMLElement, palette: MapPalette, callbacks: SceneCallbacks, reducedMotion: boolean) {
@@ -642,6 +643,13 @@ export class GridScene {
   }
 
   /* ------------------------------------------------------------- Data */
+  /** Flattens the load relief (every plateau at base height); heights are rebuilt from the same snapshot. */
+  setFlatRelief(flat: boolean) {
+    if (this.flatRelief === flat) return;
+    this.flatRelief = flat;
+    if (this.snapshot !== null) this.setData(this.snapshot);
+  }
+
   setData(snapshot: GridSnapshot) {
     this.snapshot = snapshot;
     this.regions.clear();
@@ -666,7 +674,7 @@ export class GridScene {
     const maxGov = Math.max(1, ...GOVERNORATES.map((_, g) => loadOf(g)));
     this.govHeights = GOVERNORATES.map((_, g) => {
       const zone = this.govDispatch[g] ?? -1;
-      return BASE_HEIGHT + LOAD_HEIGHT * Math.sqrt(zone === -1 ? loadOf(g) / maxGov : (zoneLoad[zone] ?? 0) / maxZone);
+      return BASE_HEIGHT + (this.flatRelief ? 0 : LOAD_HEIGHT) * Math.sqrt(zone === -1 ? loadOf(g) / maxGov : (zoneLoad[zone] ?? 0) / maxZone);
     });
     this.govMeshes.forEach((mesh, i) => (mesh.scale.y = this.govHeights[i] ?? BASE_HEIGHT));
     this.computeStatuses();

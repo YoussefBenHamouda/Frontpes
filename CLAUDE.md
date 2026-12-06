@@ -16,7 +16,10 @@ Frontend-only smart-grid demo for STEG (Tunisia): 3 roles (Client, Shift Supervi
 - `npm run typecheck` — `tsc --noEmit` on app and node configs; must stay at 0 errors.
 - `npm run build` — typecheck, then `vite build`.
 - `npm run preview` — serve the built `dist/`.
-- There are no lint or test scripts; do not invent them.
+- `npm test` — Vitest watch; `npm run test:run` — single run (jsdom; tests in `src/__tests__/`, guarding router fallback, incident count consistency/lifecycle, honest provenance).
+- `npm run test:e2e` — Playwright smoke tests on `vite preview` (run `npm run build` first; first time `npx playwright install chromium`).
+- CI (`.github/workflows/ci.yml`) runs verify-geo, typecheck, test:run, build and test:e2e; `deploy.yml` publishes to GitHub Pages with `VITE_BASE`.
+- There is no lint script; do not invent one.
 
 ## Where things are
 Full inventory: read `docs/REPO_MAP.md` only when you need a path you don't have.
@@ -34,7 +37,7 @@ Full inventory: read `docs/REPO_MAP.md` only when you need a path you don't have
 ## Brownfield guardrails (non-negotiable)
 - This is a working v4 app: extend it, never rebuild or replace a working flow.
 - Keep the existing data flow (UI → `dataService.ts` → adapter), the role demo shell, the stores and the routing intact.
-- Every UI string exists in both EN and FR.
+- Every UI string exists in EN, FR and AR (Arabic is RTL; use logical utilities `ms-/me-/ps-/pe-/start-/end-/text-start`, never `ml-/pl-/left-/text-left`; charts and the Three.js canvas stay `dir="ltr"`). Arabic is a draft needing native review.
 - Data honesty: show only whole-house meter and grid telemetry, keep provenance badges (Measured, Estimated, Simulated, AI-Generated) truthful, and never fabricate figures or fake API behaviour.
 - Area-specific rules load automatically from `.claude/rules/` when you touch those paths.
 

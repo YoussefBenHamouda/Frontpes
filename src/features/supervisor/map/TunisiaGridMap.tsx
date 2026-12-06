@@ -11,16 +11,17 @@
  * tokens (mapTheme.ts), data from the data service.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Box, Home, Layers, Minus, Plus, Square, Sun, X, Zap } from 'lucide-react';
+import { ArrowLeft, Box, ChevronDown, ChevronUp, Home, Layers, Minus, Plus, Square, Sun, X, Zap } from 'lucide-react';
 import type { AreaNode, ConnectivityStatus, DelegationDetail, GovernorateDetail, GridSnapshot, MeterPointLocation, NodeId, NodeState, RegionDetail, SectorStreetView, TierStatus } from '@/types';
 import { DISPATCH_REGION_IDS, NODE_STATES, TIER_STATUSES } from '@/types';
 import { getDataService } from '@/services/dataService';
 import { useDataQuery } from '@/hooks/useDataQuery';
-import { MOBILE_QUERY } from '@/hooks/useMediaQuery';
+import { MOBILE_QUERY, useMediaQuery } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n/useT';
 import { cn } from '@/lib/cn';
 import { rollUpTierStatus, tierStatusOfNodeState, worstTierStatus } from '@/lib/tierStatus';
 import { InlineAlert } from '@/components/ui/Feedback';
+import { Switch } from '@/components/ui/Form';
 import { NODE_STATE_SPEC } from '@/components/ui/tones';
 import { GridBreadcrumbs } from '../grid/GridPanels';
 import { NodeHoverCard, useClampedPosition } from '../grid/NodeHoverCard';
@@ -144,7 +145,11 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [flat, setFlat] = useState(false);
+  const [flatRelief, setFlatRelief] = useState(false);
   const [legendOpen, setLegendOpen] = useState(false);
+  // Phones: breadcrumb + level + stats collapse into one summary chip so the map fills the screen on load.
+  const mobile = useMediaQuery(MOBILE_QUERY);
+  const [hudOpen, setHudOpen] = useState(false);
   // Open by default on desktop; a compact pill on phones so the map stays visible.
   const [incidentsOpen, setIncidentsOpen] = useState(() => !window.matchMedia(MOBILE_QUERY).matches);
   const [filter, setFilter] = useState<ReadonlySet<NodeState> | null>(null);
@@ -304,6 +309,10 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  useEffect(() => {
+    if (ready) sceneRef.current?.setFlatRelief(flatRelief);
+  }, [flatRelief, ready]);
 
   useEffect(() => {
     if (overview !== undefined && ready) sceneRef.current?.setOverview(overview);
@@ -580,7 +589,7 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
 
   return (
     <div className="map-stage" data-tier-level={tier.level}>
-      <div ref={viewportRef} className="map-viewport" role="application" aria-label={t('map.aria')} aria-describedby="map-help" tabIndex={0}>
+      <div ref={viewportRef} dir="ltr" className="map-viewport" role="application" aria-label={t('map.aria')} aria-describedby="map-help" tabIndex={0}>
         {!ready && (
           <div className="map-loading" role="status">
             <span className="sr-only">{t('map.loading')}</span>
@@ -592,13 +601,22 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
       </p>
 
       {/* Labels positioned and faded by the scene each frame. */}
-      <div ref={labelLayerRef} className="map-labels">
+      <div ref={labelLayerRef} dir="ltr" className="map-labels">
         {tierLabels()}
       </div>
 
       {/* HUD: breadcrumb + level (left), search + view + legend (right). */}
       <div className="map-hud-row">
-        <div className="map-hud min-w-0 max-w-full px-2 py-1 sm:max-w-[60%]">
+        {mobile && !hudOpen ? (
+          <button type="button" className="map-hud map-hud-chip focus-ring" aria-expanded={false} aria-controls="map-hud-panel" onClick={() => setHudOpen(true)}>
+            <span className="min-w-0 truncate font-semibold text-ink">{tierPath[tierPath.length - 1]?.name ?? ''}</span>
+            {overview !== undefined && overview.metrics.activeIncidents > 0 && <span className="shrink-0 text-xs font-medium text-danger-ink">{incidentCountLabel(t, overview.metrics.activeIncidents)}</span>}
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-ink-subtle" />
+            <span className="sr-only">{t('map.hud.expand')}</span>
+          </button>
+        ) : (
+        <div id="map-hud-panel" className="map-hud min-w-0 max-w-full px-2 py-1 sm:max-w-[60%]">
+          {mobile && (<button type="button" className="map-hud-collapse focus-ring" aria-expanded onClick={() => setHudOpen(false)}><ChevronUp aria-hidden="true" className="size-4" /><span className="sr-only">{t('map.hud.collapse')}</span></button>)}
           <GridBreadcrumbs path={tierPath} onSelect={(id) => go(truncateTier(tier, Number(id.replace('tier:', '')) as TierLevel))} />
           <ol className="flex items-center gap-1.5 px-2 pb-1 text-xs" aria-label={t('map.levelLabel')}>
             {TIER_STEPS.map((key, index) => (
@@ -621,9 +639,10 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
             </dl>
           )}
         </div>
+        )}
         <div className="map-hud-right">
-          <div className="relative flex w-full items-start justify-end gap-2 sm:w-auto sm:flex-wrap">
-            <div className="map-hud min-w-0 flex-1 p-1 sm:flex-none">{search}</div>
+          <div className="relative flex w-full flex-wrap items-start justify-end gap-2 sm:w-auto">
+            <div className="map-hud min-w-0 basis-full p-1 sm:basis-auto sm:flex-none">{search}</div>
             <div className="map-hud p-1">{viewSwitch}</div>
             <button
               type="button"
@@ -643,6 +662,9 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
               <p className="text-xs text-ink-muted numeric">
                 {t('grid.homesCount', { count: focus.houseCount })} · {focus.totalLoadKw === null ? t('common.noData') : t('unit.kwValue', { value: fmt.number(focus.totalLoadKw, 1) })}
               </p>
+              <div className="mt-3">
+                <Switch checked={flatRelief} onChange={setFlatRelief} label={t('map.relief.flatten')} description={`${t('map.relief.legend')}. ${t('map.relief.hint')}`} />
+              </div>
               <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{t('grid.legend')}</p>
               <p className="text-xs text-ink-muted">{t('map.filterHint')}</p>
               <ul className="mt-2 space-y-1">
@@ -655,7 +677,7 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
                         <span data-tone={state} className="map-label-icon" aria-hidden="true">
                           <Icon className="size-3" />
                         </span>
-                        <span className="flex-1 text-left">{t(`nodeState.${state}`)}</span>
+                        <span className="flex-1 text-start">{t(`nodeState.${state}`)}</span>
                         <span className="numeric text-ink-muted">{counts[state]}</span>
                       </button>
                     </li>
@@ -743,7 +765,7 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
       <div className="map-hud map-controls" role="group" aria-label={t('map.controls')}>
         {tier.level > 1 && (
           <button type="button" className="map-ctrl focus-ring" aria-label={t('map.stepOut')} title={t('map.stepOut')} onClick={stepOut}>
-            <ArrowLeft aria-hidden="true" className="size-4" />
+            <ArrowLeft aria-hidden="true" className="size-4 rtl:-scale-x-100" />
           </button>
         )}
         <button type="button" className="map-ctrl focus-ring" aria-label={t('grid.zoomIn')} title={t('grid.zoomIn')} onClick={() => sceneRef.current?.zoomBy(0.55)}>

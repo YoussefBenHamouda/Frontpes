@@ -75,7 +75,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer }: Dra
         className={cn(
           'relative flex w-full flex-col bg-surface shadow-overlay outline-none',
           'max-h-[88dvh] rounded-t-2xl animate-drawer-in-bottom',
-          'md:max-h-none md:h-full md:w-[26rem] md:rounded-none md:rounded-l-2xl md:animate-drawer-in-right',
+          'md:max-h-none md:h-full md:w-[26rem] md:rounded-none md:rounded-s-2xl md:animate-drawer-in-right',
         )}
       >
         <div className="mx-auto mt-2 h-1.5 w-10 rounded-full bg-line-strong md:hidden" aria-hidden="true" />

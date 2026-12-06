@@ -58,7 +58,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
         aria-expanded={open}
         aria-controls={menuId}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface py-1 pl-1 pr-2 text-left transition-colors hover:border-line-strong focus-ring max-md:min-h-11"
+        className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface py-1 ps-1 pe-2 text-start transition-colors hover:border-line-strong focus-ring max-md:min-h-11"
       >
         <span aria-hidden="true" data-role={currentUser.role} className="role-orb role-orb-sm">
           <RoleAvatar role={currentUser.role} size="sm" />
@@ -76,7 +76,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
           id={menuId}
           role="menu"
           aria-label={t('shell.switchRole')}
-          className="card absolute right-0 top-full z-40 mt-2 w-72 animate-rise-in overflow-hidden p-1.5 shadow-raised"
+          className="card absolute end-0 top-full z-40 mt-2 w-72 animate-rise-in overflow-hidden p-1.5 shadow-raised"
           onKeyDown={(event) => {
             if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
             event.preventDefault();
@@ -102,7 +102,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
                 aria-checked={active}
                 onClick={() => choose(() => signIn(user.id))}
                 className={cn(
-                  'flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors focus-ring',
+                  'flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start transition-colors focus-ring',
                   active ? 'bg-primary-soft' : 'hover:bg-surface-muted',
                 )}
               >
@@ -122,7 +122,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
             type="button"
             role="menuitem"
             onClick={() => choose(onRequestReset)}
-            className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-ink transition-colors hover:bg-surface-muted focus-ring"
+            className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm font-medium text-ink transition-colors hover:bg-surface-muted focus-ring"
           >
             <RotateCcw aria-hidden="true" className="size-4 text-ink-muted" />
             {t('shell.resetDemo')}
@@ -131,7 +131,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
             type="button"
             role="menuitem"
             onClick={() => choose(signOut)}
-            className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium text-ink transition-colors hover:bg-surface-muted focus-ring"
+            className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-start text-sm font-medium text-ink transition-colors hover:bg-surface-muted focus-ring"
           >
             <LogOut aria-hidden="true" className="size-4 text-ink-muted" />
             {t('shell.signOut')}

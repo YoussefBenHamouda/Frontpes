@@ -17,7 +17,7 @@ import type { Role } from '@/types';
 import type { TranslationKey } from '@/i18n/translations';
 
 export const CLIENT_SECTIONS = ['home', 'consumption', 'advisor', 'assistance', 'report'] as const;
-export const SUPERVISOR_SECTIONS = ['grid', 'capacity', 'incidents', 'simulation'] as const;
+export const SUPERVISOR_SECTIONS = ['grid', 'capacity', 'incidents'] as const;
 export const ADMIN_SECTIONS = ['pipeline', 'monitoring', 'audit', 'simulation'] as const;
 
 export type ClientSection = (typeof CLIENT_SECTIONS)[number];
@@ -43,7 +43,6 @@ export const NAV_BY_ROLE: Readonly<Record<Role, readonly NavItem[]>> = {
     { section: 'grid', labelKey: 'nav.grid', icon: Network },
     { section: 'capacity', labelKey: 'nav.capacity', icon: Gauge },
     { section: 'incidents', labelKey: 'nav.incidents', icon: ClipboardList },
-    { section: 'simulation', labelKey: 'nav.simulation', icon: FlaskConical },
   ],
   admin: [
     { section: 'pipeline', labelKey: 'nav.pipeline', icon: Workflow },

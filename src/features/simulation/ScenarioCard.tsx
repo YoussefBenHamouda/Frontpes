@@ -84,7 +84,7 @@ export function ScenarioCard({
                   <button
                     type="button"
                     onClick={() => navigate(targetSection, item.incidentId)}
-                    className="row-hover flex min-h-12 w-full items-center justify-between gap-3 px-2 py-2.5 text-left focus-ring"
+                    className="row-hover flex min-h-12 w-full items-center justify-between gap-3 px-2 py-2.5 text-start focus-ring"
                   >
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-semibold text-ink">{def === undefined ? item.scenarioId : loc(def.name)}</span>
@@ -92,7 +92,7 @@ export function ScenarioCard({
                         {item.instanceId} · {item.incidentId} · {fmt.relative(item.triggeredAt, Date.now())}
                       </span>
                     </span>
-                    <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-ink-subtle" />
+                    <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-ink-subtle rtl:-scale-x-100" />
                   </button>
                 </li>
               );

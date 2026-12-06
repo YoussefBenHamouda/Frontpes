@@ -10,6 +10,11 @@ import { translations, type TranslationKey } from './translations';
 
 export type TranslationParams = Readonly<Record<string, string | number>>;
 
+/** Arabic is the only right-to-left language. */
+export function isRtl(language: Language): boolean {
+  return language === 'ar';
+}
+
 export function translate(language: Language, key: TranslationKey, params?: TranslationParams): string {
   const template = translations[language][key];
   if (params === undefined) return template;

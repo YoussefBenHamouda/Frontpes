@@ -43,13 +43,14 @@ export type ScenarioInstanceId = string;
 export interface LocalizedText {
   readonly en: string;
   readonly fr: string;
+  readonly ar: string;
 }
 
 /* ========================================================================= */
 /* Preferences                                                               */
 /* ========================================================================= */
 
-export const LANGUAGES = ['en', 'fr'] as const;
+export const LANGUAGES = ['en', 'fr', 'ar'] as const;
 export type Language = (typeof LANGUAGES)[number];
 
 export const THEME_MODES = ['light', 'dark'] as const;

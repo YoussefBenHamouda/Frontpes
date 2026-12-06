@@ -6,7 +6,7 @@ import type { Language } from '@/types';
 
 export const DISPLAY_TIME_ZONE = 'Africa/Tunis';
 
-const LOCALES: Readonly<Record<Language, string>> = { en: 'en-GB', fr: 'fr-FR' };
+const LOCALES: Readonly<Record<Language, string>> = { en: 'en-GB', fr: 'fr-FR', ar: 'ar-TN-u-nu-latn' };
 
 export function localeOf(language: Language): string {
   return LOCALES[language];

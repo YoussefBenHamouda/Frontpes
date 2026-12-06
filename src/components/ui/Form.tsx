@@ -61,7 +61,7 @@ export function Select<T extends string>({ id, value, options, onChange, describ
       onChange={handle}
       aria-describedby={describedBy}
       aria-label={ariaLabel}
-      className={cn(CONTROL, 'min-h-11 cursor-pointer pr-8', className)}
+      className={cn(CONTROL, 'min-h-11 cursor-pointer pe-8', className)}
     >
       {options.map((option) => (
         <option key={option.value} value={option.value}>
@@ -150,19 +150,22 @@ export function Switch({ checked, onChange, label, description }: SwitchProps) {
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={cn(
-          'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-200 focus-ring',
-          "before:absolute before:-inset-2 before:content-['']",
-          checked ? 'border-primary bg-primary' : 'border-line-strong bg-surface-sunken',
-        )}
+        className="group inline-flex min-h-11 min-w-12 shrink-0 items-center justify-center rounded-full focus-ring"
       >
         <span
           aria-hidden="true"
           className={cn(
-            'inline-block size-5 rounded-full bg-surface shadow-raised transition-transform duration-300 ease-fluid',
-            checked ? 'translate-x-6' : 'translate-x-1',
+            'relative inline-flex h-7 w-12 items-center rounded-full border transition-colors duration-200',
+            checked ? 'border-primary bg-primary' : 'border-line-strong bg-surface-sunken',
           )}
-        />
+        >
+          <span
+            className={cn(
+              'inline-block size-5 rounded-full bg-surface shadow-raised transition-transform duration-300 ease-fluid',
+              checked ? 'translate-x-6 rtl:-translate-x-6' : 'translate-x-1 rtl:-translate-x-1',
+            )}
+          />
+        </span>
       </button>
     </div>
   );

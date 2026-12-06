@@ -1,3 +1,4 @@
+import { effectiveProvenance } from '@/lib/provenance';
 import { useMemo, useState } from 'react';
 import {
   Area,
@@ -225,7 +226,7 @@ function CapacityChart({ series, visible }: { readonly series: CapacitySeries; r
           d.greenProducedKw === null ? '—' : fmt.number(d.greenProducedKw, 1),
           d.surplusExportedKw === null ? '—' : fmt.number(d.surplusExportedKw, 1),
           d.netGridConsumptionKw === null ? '—' : fmt.number(d.netGridConsumptionKw, 1),
-          t(`provenance.${d.provenance}`),
+          t(`provenance.${effectiveProvenance(d.provenance)}`),
         ])}
       />
     </figure>

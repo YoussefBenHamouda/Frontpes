@@ -56,7 +56,7 @@ function RoleCard({ user, shortcut, onSelect, onHighlight }: RoleCardProps) {
             {shortcut}
           </kbd>
           <span aria-hidden="true" className="role-go">
-            <ArrowRight className="size-4" strokeWidth={2} />
+            <ArrowRight className="size-4 rtl:-scale-x-100" strokeWidth={2} />
           </span>
         </span>
         <span className="sr-only">{t('login.continueAs', { name: user.fullName })}</span>

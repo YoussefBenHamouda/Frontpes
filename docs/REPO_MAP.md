@@ -1,128 +1,51 @@
 # STEG EnergyMind — Repo Map (verified 2026-12-06)
 
-Frontend-only demo. All data is mock data behind an adapter. There is no real backend, no real auth and no test runner.
+Frontend-only demo. All data is mock data behind an adapter. No real backend, no real auth.
+State and contracts: [PROJECT_STATUS.md](../PROJECT_STATUS.md). Verification: [VERIFICATION.md](../VERIFICATION.md).
 
-## 1. Stack and scripts (from `package.json`)
-- **Runtime:** React 18.3, react-dom 18.3, TypeScript ~5.8 (`strict`, `noUncheckedIndexedAccess`), Vite 6.3 (`@vitejs/plugin-react`), Node >= 20.
-- **Styling:** Tailwind CSS v4 via `@tailwindcss/vite`. There is no `tailwind.config.*`; tokens live in `@theme` inside `src/index.css`, which also sets `--color-*: initial`.
-- **State:** Zustand 5. **Charts:** Recharts 2.15 plus a wrapper in `src/components/charts/chartKit.tsx`. **Map:** three 0.171 (own lazy `three` chunk in `vite.config.ts`, reached only through the dynamic `import('./gridScene')`). **Icons:** lucide-react. **Font:** @fontsource-variable/inter.
-- **Not installed:** no i18n library (custom), no router library (custom hash router), no UI kit, no map library, no test framework, no ESLint or Prettier.
-- **Scripts:**
-  - `dev` = `vite` (port 5173 in `vite.config.ts`; the user reviews on 5179)
-  - `build` = `npm run typecheck && vite build`
-  - `preview` = `vite preview`
-  - `typecheck` = `tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json`
-  - There are **no** `lint` or `test` scripts.
-- **Env (`.env.example`):** `VITE_DATA_SOURCE=mock|api` and `VITE_API_BASE_URL` (used only for `api`).
+## 1. Stack and scripts (`package.json`)
+- **Runtime:** React 18.3, TypeScript ~5.8 (`strict`, `noUncheckedIndexedAccess`), Vite 6, Node >= 20.
+- **Styling:** Tailwind CSS v4 via `@tailwindcss/vite`; tokens in `@theme` inside `src/index.css` (`--color-*: initial`). No `tailwind.config.*`.
+- **State:** Zustand 5. **Charts:** Recharts 2.15 via `src/components/charts/chartKit.tsx`. **Map:** `three` 0.171 (own lazy chunk). **Icons:** lucide-react. **Fonts:** Inter and Noto Sans Arabic (fontsource).
+- **Custom, no library:** i18n (`useT`), hash router, UI kit. No ESLint or Prettier; there is no lint script.
+- **Scripts:** `dev`, `build` (typecheck + vite build), `preview`, `typecheck`, `test` (Vitest watch), `test:run`, `test:e2e` (Playwright).
+- **Env (`.env.example`):** `VITE_DATA_SOURCE=mock|api`, `VITE_API_BASE_URL` (api only), `VITE_BASE` (build base path; GitHub Pages deploy).
+- **Build config:** `vite.config.ts` has manual vendor chunks (react, charts, charts-d3, charts-utils, icons, state, three, vendor) and `chunkSizeWarningLimit: 800`.
 - **Path alias:** `@` → `./src`.
 
 ## 2. Folder map
-- **Root:** `index.html`, `vite.config.ts`, `tsconfig.json`, `tsconfig.node.json`, `.env.example`, `CLAUDE.md`, `README.md`, `PROJECT_STATUS.md`, `UI_SNAPSHOT.md`, `VERIFICATION.md`, `screenshots/` (PNG/JPG), `public/`.
-- `src/main.tsx` is the entry point. It picks the adapter from `VITE_DATA_SOURCE` and calls `registerDataService`.
-- `src/App.tsx` holds the lazy page imports and the role and section routing.
-- `src/app/navigation.ts`:
-  - Sections: `CLIENT_SECTIONS`, `SUPERVISOR_SECTIONS`, `ADMIN_SECTIONS`.
-  - Navigation: `NAV_BY_ROLE`, `DEFAULT_SECTION`, `isSectionAllowed`.
-- `src/lib/`: `router.ts` (`useHashRoute`, `parseHash`, `buildHash`), `format.ts` (numbers and dates), `cn.ts` (class names).
+- **Root:** `index.html`, `vite.config.ts`, `vitest.config.ts`, `playwright.config.ts`, `tsconfig.json`, `tsconfig.node.json` (also covers vite/vitest/playwright configs and `e2e/`), `.env.example`, `CLAUDE.md`, `README.md`, `PROJECT_STATUS.md`, `UI_SNAPSHOT.md`, `VERIFICATION.md`.
+- `.github/workflows/`: `ci.yml` (verify-geo, typecheck, test:run, build, Playwright), `deploy.yml` (GitHub Pages, `VITE_BASE`).
+- `.claude/`: `agents/repo-explorer.md`, `rules/{3d-grid-map,green-advisor,protected-core,ui-styling-i18n}.md`, `skills/{bug-investigate,feature-3d-map,feature-solar,qa-audit,ui-redesign}/SKILL.md`, `launch.json`.
+- `e2e/`: `fixtures.ts` (login, role switch, console-error guard), `smoke.spec.ts`.
+- `scripts/`: `verify-geo.mjs`, `simplify-geo.mjs` (Douglas–Peucker for the governorate rings).
+- `src/main.tsx` (adapter registration), `src/App.tsx` (lazy pages, role routing).
+- `src/app/navigation.ts`: `CLIENT_SECTIONS`, `SUPERVISOR_SECTIONS`, `ADMIN_SECTIONS`, `NAV_BY_ROLE`, `DEFAULT_SECTION`, `isSectionAllowed`. Simulation is Admin-only.
+- `src/lib/`: `router.ts` (safe hash parsing), `format.ts` (locale `ar-TN-u-nu-latn`), `cn.ts`, `incidents.ts` (single definition of "active"), `provenance.ts` (`effectiveProvenance`), `tierStatus.ts`.
 - `src/components/shell/`: `AppShell`, `LoginScreen`, `LoginStage`, `RoleSwitcher`, `RoleAvatar`, `NotificationsMenu`, `Preferences`.
-- `src/components/ui/`: `Badges`, `Button`, `Card`, `Feedback`, `Form`, `Overlays`, `tones.ts`.
-- `src/components/charts/chartKit.tsx`
-- `src/features/client/`:
-  - Pages: `ClientHome`, `ConsumptionPage`, `ConsumptionChart`, `GreenAdvisorPage`, `AssistancePage`, `EnergyReportPage`.
-  - Also `clientUtils.ts`, `consumption/{CalendarHeatmap,TimelineChart}.tsx`, `consumption/analysis.ts` and `house/IsoHouse.tsx`.
-- `src/features/supervisor/`:
-  - Pages: `CapacityPage`, `IncidentsPage`, `IncidentDetailPage`.
-  - Incident parts: `DecisionBar`, `RequestReplyPanel`, `incidentUi.tsx`.
-  - `grid/`: `GridPage`, `GridPanels`, `GridSearch`, `HouseDrawer`, `NodeHoverCard`, `layout.ts`.
-  - `map/`: `TunisiaGridMap.tsx` (React shell: full-bleed viewport, glass HUD, projected labels, hover card), `gridScene.ts` (Three.js engine, lazy chunk: extruded governorates, instanced substations/delegations/houses/roofs/PV/high-load bands/beacons, flow-shader arcs, feeders and drops, damped orbit camera, picking, disposal), `mapGeo.ts` (local km projection, simplified governorate rings, point-in-polygon), `mapMeta.ts` (ladder types, ISO → name keys; no geometry), `mapTheme.ts` (`--st-*`/`--map-*` palette reader).
-- `src/data/`: `tunisiaGovernorates.geojson` (source outlines, never read into context) and `tunisiaSimplified.json` (generated by `scripts/simplify-geo.mjs`, ~3.5k vertices).
-- `scripts/simplify-geo.mjs`: Douglas–Peucker simplifier for the governorate rings (`node scripts/simplify-geo.mjs [toleranceDeg]`).
-- `src/features/admin/`: `PipelinePage`, `MonitoringPage`, `AuditPage`.
-- `src/features/simulation/`: `SimulationPage`, `CsvImportCard`, `ScenarioCard`. This tab is shared by the Supervisor and the Admin.
-- `src/services/`:
-  - `dataService.ts`: `IDataService`, `registerDataService`, `getDataService`, `DataServiceError`.
-  - `mockAdapter.ts`: about 1.3k lines.
-  - `futureApiAdapter.ts`
-  - `mock/{baseline,csv,energyModel,narratives,random,topology}.ts`
-- `src/store/`:
-  - `useDemoStore.ts`: persisted under `steg-energymind-demo`, schema v2. It holds the session, preferences and demo data, plus a reset.
-  - `useToastStore.ts`
-- `src/hooks/`: `useDataQuery.ts`, `useDebouncedValue.ts`, `useMediaQuery.ts`.
-- `src/i18n/`:
-  - `translations.ts`: EN and FR; `fr` is typed `Record<TranslationKey,string>`, so missing keys fail the typecheck.
-  - `useT.ts`: `useT`, `translate`, `displayPlace`.
-- `src/types/index.ts`: about 900 lines. It holds the domain types, node states and the advisor constants.
-- `src/data/tunisiaGovernorates.geojson`: 92 KB, geoBoundaries ADM1. **Do not read it into context.**
+- `src/components/ui/`: `Badges`, `Button`, `Card`, `ErrorBoundary`, `Feedback`, `Form`, `Overlays`, `tones.ts`. `src/components/charts/chartKit.tsx`.
+- `src/features/client/`: `ClientHome`, `ConsumptionPage`, `ConsumptionChart`, `GreenAdvisorPage`, `AssistancePage`, `EnergyReportPage`, `clientUtils.ts`, `consumption/{CalendarHeatmap,TimelineChart,analysis}`, `house/IsoHouse.tsx`.
+- `src/features/supervisor/`: `CapacityPage`, `IncidentsPage`, `IncidentDetailPage`, `DecisionBar`, `RequestReplyPanel`, `incidentUi.tsx`.
+  - `grid/`: `GridPage`, `GridPanels`, `GridSearch`, `HouseDrawer`, `NodeHoverCard`.
+  - `map/` (five-level Tunisia map; Three.js only, no basemap): `TunisiaGridMap.tsx` (React shell, HUD, labels), `gridScene.ts` (lazy engine: national scene, ladder camera), `tierGeo.ts` (2D Voronoi geometry), `tierLayer.ts` (L3/L4 layer), `streetDiorama.ts` (L5), `cameraFlight.ts` (flight maths), `regionUnion.ts`, `mapGeo.ts`, `mapMeta.ts`, `mapTheme.ts`, `TierOverview.tsx`, `UrgentIncidents.tsx`.
+- `src/features/admin/`: `PipelinePage`, `MonitoringPage`, `AuditPage`. `src/features/simulation/`: `SimulationPage`, `CsvImportCard`, `ScenarioCard`.
+- `src/services/`: `dataService.ts` (`IDataService`, registry), `mockAdapter.ts`, `futureApiAdapter.ts` (all methods reject `not_implemented`), `mock/{baseline,csv,energyModel,narratives,random,regions,stegTariff,tiers,topology}.ts`.
+- `src/store/`: `useDemoStore.ts` (persist key `steg-energymind-demo`, `STORE_SCHEMA_VERSION = 3`), `useToastStore.ts`. `src/hooks/`: `useDataQuery`, `useDebouncedValue`, `useMediaQuery`.
+- `src/i18n/`: `translations.ts` (EN + FR; `fr` typed `Record<TranslationKey,string>`), `ar.ts` + `ar.part1-4.ts` (Arabic draft), `GLOSSARY_AR.md`, `useT.ts`.
+- `src/__tests__/`: `router`, `incidents`, `i18n`, `energyModel` tests.
+- `src/types/index.ts`: domain types, node states, advisor constants, `LANGUAGES`.
+- `src/data/`: `tunisiaGovernorates.geojson` (source, never read into context), `tunisiaSimplified.json` (generated).
 
-## 3. Protected core (visual or UI work must not break these or replace them with inline mock data)
-- **Data access:**
-  - `src/services/dataService.ts` is the only entry point for UI data.
-  - `mockAdapter.ts` and `futureApiAdapter.ts` are imported only in `src/main.tsx`, which is verified.
-- **Business logic:**
-  - `src/services/mockAdapter.ts`, which includes the solar estimate and the hourly battery model.
-  - `src/services/mock/*`, which includes the topology for 24 governorates and `house_01` in Ariana for the demo loop.
-- **State, session and the "Reset Demo Data" action:** `src/store/useDemoStore.ts`. Reset must keep the theme and language. Bump `STORE_SCHEMA_VERSION` when the persisted shape changes.
-- **Routing and role access:** `src/App.tsx`, `src/app/navigation.ts`, `src/lib/router.ts`.
-- **Demo "auth":** sign-in by role (the three demo accounts) in `LoginScreen.tsx`, `RoleSwitcher.tsx` and the session in `useDemoStore.ts`. There is no real auth or credentials.
-- **Contracts:** `src/types/index.ts` and the `TranslationKey` type in `src/i18n/translations.ts`.
-- **Build config:** `vite.config.ts` (manual chunks, `chunkSizeWarningLimit` 1100) and `tsconfig*.json`.
+## 3. Protected core
+See `.claude/rules/protected-core.md`. In short: `dataService.ts` is the only data boundary (adapters imported only by `main.tsx`); `useDemoStore.ts` shape changes bump the schema version; the Client → Supervisor loop (anchored on `house_01` in Ariana) stays intact; routing via `navigation.ts` and `router.ts`; three fixed demo accounts.
 
-## 4. Glob paths
-- **UI, styling and design system:**
-  - `src/index.css`
-  - `src/components/ui/**`
-  - `src/components/shell/**`
-  - `src/components/charts/**`
-  - `src/features/**/*.tsx`
-  - `UI_SNAPSHOT.md`
-- **3D grid map (present):**
-  - `src/features/supervisor/map/**`
-  - `src/features/supervisor/grid/**`
-  - `src/data/*.geojson`, `src/data/tunisiaSimplified.json`, `scripts/simplify-geo.mjs`
-  - the `--map-*` tokens in `src/index.css`
-- **Solar advisor (present):**
-  - `src/features/client/GreenAdvisorPage.tsx`
-  - `src/features/client/house/**`
-  - the `solarEstimate` section of `src/services/mockAdapter.ts`
-  - the advisor constants and types in `src/types/index.ts`
-  - the `advisor.*` keys in `src/i18n/translations.ts`
-- **Services, auth and state:**
-  - `src/services/**`
-  - `src/store/**`
-  - `src/hooks/useDataQuery.ts`
-  - `src/main.tsx`
-  - `src/App.tsx`
-  - `src/app/**`
-  - `src/lib/router.ts`
-  - `src/components/shell/{LoginScreen,RoleSwitcher}.tsx`
-- **Never read (token cost):** `node_modules/`, `dist/`, `.git/`, `package-lock.json`, `src/data/*.geojson`, `screenshots/**`, `.playwright-mcp/**`, `*.map`.
+## 4. Glob paths by area
+- **UI, styling, i18n:** `src/index.css`, `src/components/**`, `src/features/**/*.tsx`, `src/i18n/**`, `UI_SNAPSHOT.md`.
+- **3D map:** `src/features/supervisor/map/**`, `grid/**`, `src/services/mock/{tiers,regions,topology}.ts`, `src/data/tunisiaSimplified.json`, `scripts/*.mjs`, `--map-*` tokens.
+- **Advisor:** `GreenAdvisorPage.tsx`, `house/**`, `solarEstimate` in `mockAdapter.ts`, advisor constants in `types/index.ts`, `mock/stegTariff.ts`.
+- **Services and state:** `src/services/**`, `src/store/**`, `src/main.tsx`, `src/App.tsx`, `src/app/**`, `src/lib/**`.
+- **Tests and CI:** `src/__tests__/**`, `e2e/**`, `.github/workflows/**`, `playwright.config.ts`, `vitest.config.ts`.
+- **Never read:** `node_modules/`, `dist/`, `.git/`, `package-lock.json`, `src/data/*.geojson`, `screenshots/**`, `.playwright-mcp/**`, `playwright-report/`, `test-results/`.
 
-## 5. Claude config: conflicts and dead or unverified items
-- **Existing config:**
-  - Only `CLAUDE.md`, with one rule: update `UI_SNAPSHOT.md` on any UI change.
-  - There is no `.claude/` folder in the repo and no `AGENTS.md`.
-  - The detailed project rules live outside the repo, in the claude.ai project instructions and in the user-level memory at `~/.claude/projects/.../memory/`.
-- **Unverified assumptions in the project instructions:**
-  - They describe a "clean v1 baseline", but the repo is actually past v4: there is a 3D map and a customizable advisor.
-  - There is no `lint` or `test` script, so "run lint/tests" steps would fail.
-  - Tailwind is v4, configured in CSS, so any `tailwind.config.js` advice does not apply.
-  - The grid is no longer an "SVG Node Graph": `GraphCanvas.tsx` was deleted and replaced by the Three.js map (Stage 2; MapLibre and OpenFreeMap were removed) plus a list view.
-- **Dead code:** `src/features/supervisor/grid/layout.ts` (radial and stacked graph layouts) has no importers left after the switch away from the SVG graph. It is safe to delete in a later cleanup.
-- **Git state:** the v3 and v4 work is uncommitted on `main`. That includes the new `src/features/supervisor/map/`, `src/data/` and `RoleAvatar.tsx`, while `GraphCanvas.tsx` is staged as deleted.
-- **Ports:** `vite.config.ts` sets 5173, but the reviews use 5179, which means it is started with `--port` or the default port was busy. Do not hardcode either port in docs.
-- **Large files to read only in slices:**
-  - `src/i18n/translations.ts` (about 1.8k lines)
-  - `src/services/mockAdapter.ts` (about 1.3k lines)
-  - `src/types/index.ts` (about 900 lines)
-  - `src/index.css` (about 1.8k lines)
-
-
-## Addendum: five-level Grid Map (2026-12-06)
-- `src/services/mock/tiers.ts`: deterministic delegations (4-8 per governorate), sectors (2-5), archetypes, dispatch zones, HTB links and street-view builder. Exposed through the five tier methods of `IDataService` (mock and `futureApiAdapter.ts` stub).
-- `src/features/supervisor/map/tierGeo.ts` (pure 2D geometry, Voronoi partition) and `tierLayer.ts` (L3-L5 Three.js layer). `gridScene.ts` owns the ladder camera and labels; `TunisiaGridMap.tsx` owns the ladder HUD. Border ribbons were removed from `gridScene.ts`.
-
-## Addendum: map flight engine and street diorama (2026-12-06)
-- `src/features/supervisor/map/cameraFlight.ts`: pure camera flight maths (arc vs dolly, smootherstep, crossfade phases).
-- `src/features/supervisor/map/streetDiorama.ts`: L5 street diorama (instanced batches, kiosk, LV network, picking, anchors, dispose).
-- `tierLayer.ts` now covers L3/L4 only; `mapMeta.ts` keeps only the ladder types and ISO name keys (v1 levels removed).
-- `IDataService.locateMeterPoint(houseId)` → `MeterPointLocation` (mock via `locateMeterPointData` in `mock/tiers.ts`).
+## 5. Large files (read in slices)
+`src/i18n/translations.ts`, `src/services/mockAdapter.ts`, `src/types/index.ts`, `src/index.css`, `src/features/supervisor/map/gridScene.ts`.

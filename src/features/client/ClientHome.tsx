@@ -36,7 +36,7 @@ interface StatProps {
 function Stat({ label, value, unit, footnote, onOpen, openLabel }: StatProps) {
   const { t } = useT();
   return (
-    <button type="button" onClick={onOpen} className="group flex min-w-0 flex-col items-start gap-1.5 rounded-r-lg py-1 text-left transition-colors hover:bg-surface/60 focus-ring">
+    <button type="button" onClick={onOpen} className="group flex min-w-0 flex-col items-start gap-1.5 rounded-e-lg py-1 text-start transition-colors hover:bg-surface/60 focus-ring">
       <span className="flex w-full items-center justify-between gap-2 text-[0.8125rem] font-medium text-ink-muted">
         {label}
         <ArrowUpRight aria-hidden="true" className="size-3.5 text-ink-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
@@ -106,7 +106,7 @@ function RequestRow({ request, onOpen }: { readonly request: ClientRequest; read
   const { t, fmt } = useT();
   return (
     <li>
-      <button type="button" onClick={onOpen} className="group flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-surface-hover focus-ring">
+      <button type="button" onClick={onOpen} className="group flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-start transition-colors hover:bg-surface-hover focus-ring">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-ink">{t(`requestCategory.${request.category}`)}</span>
           <span className="numeric block text-xs text-ink-subtle">
@@ -114,7 +114,7 @@ function RequestRow({ request, onOpen }: { readonly request: ClientRequest; read
           </span>
         </span>
         <RequestStatusBadge status={request.status} />
-        <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5" />
+        <ArrowRight aria-hidden="true" className="size-4 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 rtl:-scale-x-100" />
       </button>
     </li>
   );
@@ -180,7 +180,7 @@ export function ClientHome({ user, navigate }: PageProps) {
           <button
             type="button"
             onClick={() => navigate('advisor')}
-            className="group mt-4 flex items-center justify-between gap-3 rounded-xl bg-surface/60 px-3.5 py-3 text-left transition-colors hover:bg-surface focus-ring"
+            className="group mt-4 flex items-center justify-between gap-3 rounded-xl bg-surface/60 px-3.5 py-3 text-start transition-colors hover:bg-surface focus-ring"
           >
             <span className="min-w-0">
               <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
@@ -190,7 +190,7 @@ export function ClientHome({ user, navigate }: PageProps) {
               <span className="mt-0.5 block text-xs text-ink-muted">{t('home.solarPromptBody')}</span>
             </span>
             <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-line text-ink-muted transition-colors group-hover:border-transparent group-hover:bg-primary group-hover:text-primary-fg">
-              <ArrowRight aria-hidden="true" className="size-4" />
+              <ArrowRight aria-hidden="true" className="size-4 rtl:-scale-x-100" />
             </span>
           </button>
         </div>
@@ -202,7 +202,7 @@ export function ClientHome({ user, navigate }: PageProps) {
               type="button"
               onClick={() => navigate('assistance')}
               className={cn(
-                'flex min-h-10 items-center gap-2 rounded-lg px-2.5 max-md:min-h-11 py-1.5 text-left text-[0.8125rem] transition-colors hover:bg-surface-hover focus-ring',
+                'flex min-h-10 items-center gap-2 rounded-lg px-2.5 max-md:min-h-11 py-1.5 text-start text-[0.8125rem] transition-colors hover:bg-surface-hover focus-ring',
                 needsAttention && 'bg-surface-muted',
               )}
             >
@@ -255,9 +255,9 @@ export function ClientHome({ user, navigate }: PageProps) {
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-subtle">
             <span>{t('home.chartCaption')}</span>
-            <button type="button" onClick={() => openConsumption(view)} className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-1.5 font-medium text-primary hover:underline focus-ring">
+            <button type="button" onClick={() => openConsumption(view)} className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-1.5 font-medium text-primary hover:underline focus-ring">
               {t('home.exploreConsumption')}
-              <ArrowRight aria-hidden="true" className="size-3.5" />
+              <ArrowRight aria-hidden="true" className="size-3.5 rtl:-scale-x-100" />
             </button>
           </div>
         </div>

@@ -62,6 +62,36 @@ export function LoadingBlock({ lines = 3, className }: { readonly lines?: number
   );
 }
 
+/**
+ * Page-shaped skeleton for lazy routes: title, lead, a KPI row and a main block, sized like a typical
+ * page so the content swap moves the layout as little as possible. `fullBleed` fills the Grid Map viewport.
+ */
+export function PageSkeleton({ fullBleed = false }: { readonly fullBleed?: boolean }) {
+  const { t } = useT();
+  if (fullBleed) {
+    return (
+      <div className="skeleton min-h-[calc(100dvh-4rem)] flex-1 rounded-none" aria-busy="true" aria-live="polite">
+        <span className="sr-only">{t('common.loading')}</span>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-6" aria-busy="true" aria-live="polite">
+      <span className="sr-only">{t('common.loading')}</span>
+      <div className="space-y-3">
+        <div className="skeleton h-8 w-1/3 min-w-40" />
+        <div className="skeleton h-4 w-2/3 max-w-xl" />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {[0, 1, 2].map((index) => (
+          <div key={index} className="skeleton h-24 rounded-xl" />
+        ))}
+      </div>
+      <div className="skeleton h-72 rounded-xl" />
+    </div>
+  );
+}
+
 /** Renders loading / error / content for a query result in one place. */
 export function QueryBoundary<T>({
   query,
@@ -89,7 +119,7 @@ export function InlineAlert({
   readonly className?: string;
 }) {
   return (
-    <div data-tone={tone} className={cn('tone-soft tone-border flex items-start gap-2.5 rounded-r-lg border-l-2 px-3.5 py-2.5 text-sm', className)}>
+    <div data-tone={tone} className={cn('tone-soft tone-border flex items-start gap-2.5 rounded-e-lg border-s-2 px-3.5 py-2.5 text-sm', className)}>
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0">{children}</div>
     </div>

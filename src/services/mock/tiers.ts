@@ -12,6 +12,7 @@
  */
 import type {
   BuildingKind,
+  Incident,
   ConnectivityStatus,
   CrossBorderTie,
   DelegationDetail,
@@ -43,10 +44,12 @@ import type {
   TransmissionKv,
   TransmissionLink,
 } from '@/types';
-import { DISPATCH_REGION_IDS } from '@/types';
+import { DISPATCH_REGION_IDS, NODE_STATE_SEVERITY } from '@/types';
+import { incidentNodeState, isActiveIncident } from '@/lib/incidents';
 import { ALERT_SHARE, OVERLOAD_PCT, STRESS_PCT, rollUpTierStatus } from '@/lib/tierStatus';
 import { noise, noiseBetween, round } from './random';
 import { GOVERNORATE_SEEDS, type GovernorateSeed } from './regions';
+import { HOUSE_BY_ID, housesUnder } from './topology';
 
 /* ------------------------------------------------------------------------- */
 /* Catalogue                                                                 */
@@ -289,7 +292,6 @@ const BORDER_TIES: readonly Omit<CrossBorderTie, 'id'>[] = [
 /* ------------------------------------------------------------------------- */
 
 const SEED_BY_ID: ReadonlyMap<NodeId, GovernorateSeed> = new Map(GOVERNORATE_SEEDS.map((seed) => [seed.id, seed]));
-const STATE_ALERT: ReadonlySet<NodeState> = new Set(['ai_anomaly', 'confirmed_fault', 'power_off', 'under_investigation']);
 
 function slug(value: string): string {
   return value
@@ -477,11 +479,8 @@ function buildStreetView(sector: SectorBase): SectorStreetView {
             : 'unconnected';
       const hasPv = connectivity === 'smart_ami' && noise('pv', buildingId) < PV_RATIO[archetype];
       const pvKwp = hasPv ? round(noiseBetween(spec.pvKwp[0], spec.pvKwp[1], 'pv-size', buildingId), 1) : null;
-      let state: NodeState = 'normal';
-      if (connectivity === 'smart_ami') {
-        const fault = noise('fault', buildingId);
-        state = fault < 0.012 ? 'confirmed_fault' : fault < 0.045 ? 'ai_anomaly' : hasPv ? 'prosumer_exporting' : 'normal';
-      }
+      // Faults are never generated here: building states come only from persisted incidents (see applyOverlay).
+      const state: NodeState = connectivity === 'smart_ami' && hasPv ? 'prosumer_exporting' : 'normal';
       const loadKw = connectivity === 'smart_ami' ? round(spec.kwPerFloor * floors * noiseBetween(0.8, 1.25, 'load', buildingId), 1) : null;
       buildings.push({ id: buildingId, name: `${sector.name} · ${n.toString().padStart(2, '0')}`, lotId, kind: spec.kind, floors, connectivity, pvKwp, loadKw, state });
     }
@@ -507,7 +506,7 @@ function sectorSummary(sector: SectorBase, buildings: readonly StreetBuilding[])
   };
   const pvExportKw = round(buildings.reduce((sum, b) => sum + (b.connectivity === 'smart_ami' ? (b.pvKwp ?? 0) * PV_YIELD[archetype] : 0), 0), 1);
   return {
-    status: sectorStatus(sector.connectivity, buildings, transformer.loadPct),
+    status: sectorStatus(sector.connectivity, buildings, transformer.loadPct, 0),
     id: sector.id,
     name: sector.name,
     delegationId: sector.delegationId,
@@ -516,7 +515,7 @@ function sectorSummary(sector: SectorBase, buildings: readonly StreetBuilding[])
     transformer,
     loadKw,
     pvExportKw,
-    activeFaults: buildings.filter((b) => STATE_ALERT.has(b.state)).length,
+    activeFaults: 0,
     anchor: sector.anchor,
   };
 }
@@ -525,17 +524,19 @@ function sectorSummary(sector: SectorBase, buildings: readonly StreetBuilding[])
  * Leaf status (see src/lib/tierStatus.ts): only smart-metered sectors report telemetry, so legacy
  * and unconnected sectors keep their no-telemetry tone instead of an invented "nominal".
  */
-function sectorStatus(connectivity: ConnectivityStatus, buildings: readonly StreetBuilding[], loadPct: number): TierStatus {
+const ALERT_STATES: ReadonlySet<NodeState> = new Set(['ai_anomaly', 'confirmed_fault', 'power_off', 'under_investigation']);
+
+function sectorStatus(connectivity: ConnectivityStatus, buildings: readonly StreetBuilding[], loadPct: number, activeIncidents: number): TierStatus {
   if (connectivity !== 'smart_ami') return connectivity === 'legacy_electrified' ? 'legacy' : 'unconnected';
   const metered = Math.max(1, buildings.filter((b) => b.connectivity === 'smart_ami').length);
   const faults = buildings.filter((b) => b.state === 'confirmed_fault' || b.state === 'power_off').length;
-  const alerts = buildings.filter((b) => STATE_ALERT.has(b.state)).length;
+  const alerts = buildings.filter((b) => ALERT_STATES.has(b.state)).length;
   if (loadPct >= OVERLOAD_PCT || faults / metered >= ALERT_SHARE) return 'critical';
-  if (loadPct >= STRESS_PCT || faults > 0 || alerts / metered >= ALERT_SHARE) return 'warning';
+  if (loadPct >= STRESS_PCT || faults > 0 || activeIncidents > 0 || alerts / metered >= ALERT_SHARE) return 'warning';
   return 'nominal';
 }
 
-function streetViewOf(sectorId: NodeId): SectorStreetView {
+function baseStreetViewOf(sectorId: NodeId): SectorStreetView {
   const cached = STREET_CACHE.get(sectorId);
   if (cached !== undefined) return cached;
   const sector = SECTORS.get(sectorId);
@@ -543,6 +544,74 @@ function streetViewOf(sectorId: NodeId): SectorStreetView {
   const view = buildStreetView(sector);
   STREET_CACHE.set(sectorId, view);
   return view;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Persisted incidents → tier overlay (the only source of faults)            */
+/* ------------------------------------------------------------------------- */
+
+interface TierOverlay {
+  /** Active incidents per sector. Each incident counts once, in the sector of its first affected home. */
+  readonly incidentsBySector: ReadonlyMap<NodeId, number>;
+  /** Worst imposed state per building, for every home an active incident affects. */
+  readonly stateBySector: ReadonlyMap<NodeId, ReadonlyMap<string, NodeState>>;
+}
+
+const EMPTY_OVERLAY: TierOverlay = { incidentsBySector: new Map(), stateBySector: new Map() };
+let overlay: TierOverlay = EMPTY_OVERLAY;
+
+function buildOverlay(incidents: readonly Incident[]): TierOverlay {
+  const incidentsBySector = new Map<NodeId, number>();
+  const stateBySector = new Map<NodeId, Map<string, NodeState>>();
+  for (const incident of incidents) {
+    if (!isActiveIncident(incident)) continue;
+    const state = incidentNodeState(incident);
+    const homes = incident.affectedHouseIds.length > 0 ? incident.affectedHouseIds : housesUnder(incident.nodeId).slice(0, 1).map((h) => h.id);
+    let counted = false;
+    for (const houseId of homes) {
+      const house = HOUSE_BY_ID.get(houseId);
+      const location = house === undefined ? null : locateMeterPointData(houseId, house.neighborhoodId);
+      if (location === null) continue;
+      if (!counted) {
+        incidentsBySector.set(location.sectorId, (incidentsBySector.get(location.sectorId) ?? 0) + 1);
+        counted = true;
+      }
+      if (state === null) continue;
+      const buildings = stateBySector.get(location.sectorId) ?? new Map<string, NodeState>();
+      const current = buildings.get(location.buildingId);
+      if (current === undefined || NODE_STATE_SEVERITY[state] > NODE_STATE_SEVERITY[current]) buildings.set(location.buildingId, state);
+      stateBySector.set(location.sectorId, buildings);
+    }
+  }
+  return { incidentsBySector, stateBySector };
+}
+
+/** Runs a synchronous read with the overlay of the given persisted incidents applied. */
+function withIncidents<T>(incidents: readonly Incident[], read: () => T): T {
+  const previous = overlay;
+  overlay = incidents.length === 0 ? EMPTY_OVERLAY : buildOverlay(incidents);
+  try {
+    return read();
+  } finally {
+    overlay = previous;
+  }
+}
+
+function streetViewOf(sectorId: NodeId): SectorStreetView {
+  const base = baseStreetViewOf(sectorId);
+  const count = overlay.incidentsBySector.get(sectorId) ?? 0;
+  const states = overlay.stateBySector.get(sectorId);
+  if (count === 0 && states === undefined) return base;
+  const buildings = base.buildings.map((b) => {
+    const imposed = states?.get(b.id);
+    return imposed === undefined ? b : { ...b, state: imposed };
+  });
+  const sector: SectorSummary = {
+    ...base.sector,
+    activeFaults: count,
+    status: sectorStatus(base.sector.connectivity, buildings, base.sector.transformer.loadPct, count),
+  };
+  return { ...base, sector, buildings };
 }
 
 /* ------------------------------------------------------------------------- */
@@ -632,7 +701,11 @@ function sumCounts(items: readonly TierCounts[]): TierCounts {
   return items.reduce((acc, c) => ({ delegations: acc.delegations + c.delegations, sectors: acc.sectors + c.sectors, buildings: acc.buildings + c.buildings }), { delegations: 0, sectors: 0, buildings: 0 });
 }
 
-export function getNationalOverviewData(): NationalOverview {
+export function getNationalOverviewData(incidents: readonly Incident[] = []): NationalOverview {
+  return withIncidents(incidents, nationalOverview);
+}
+
+function nationalOverview(): NationalOverview {
   const governorates = GOVERNORATE_SEEDS.map(governorateSummary);
   const dispatchRegions: DispatchRegionSummary[] = DISPATCH_REGION_IDS.map((id) => {
     const members = governorates.filter((g) => g.dispatchRegionId === id);
@@ -651,7 +724,11 @@ export function getNationalOverviewData(): NationalOverview {
   return { dispatchRegions, transmission, crossBorder, counts: sumCounts(dispatchRegions.map((r) => r.counts)), metrics: metricsOfSectors(governorates.flatMap((g) => sectorIdsOfGovernorate(g.governorateId))), provenance: 'simulated' };
 }
 
-export function getRegionDetailData(id: DispatchRegionId): RegionDetail {
+export function getRegionDetailData(id: DispatchRegionId, incidents: readonly Incident[] = []): RegionDetail {
+  return withIncidents(incidents, () => regionDetail(id));
+}
+
+function regionDetail(id: DispatchRegionId): RegionDetail {
   const governorates = GOVERNORATE_SEEDS.filter((seed) => DISPATCH_BY_ID[seed.id] === id).map(governorateSummary);
   return { id, governorates, posteSources: governorates.map((g) => g.posteSource), provenance: 'simulated' };
 }
@@ -684,13 +761,21 @@ function delegationSummary(base: DelegationBase): DelegationTierSummary {
   };
 }
 
-export function getGovernorateDetailData(governorateId: NodeId): GovernorateDetail | null {
+export function getGovernorateDetailData(governorateId: NodeId, incidents: readonly Incident[] = []): GovernorateDetail | null {
+  return withIncidents(incidents, () => governorateDetail(governorateId));
+}
+
+function governorateDetail(governorateId: NodeId): GovernorateDetail | null {
   const seed = SEED_BY_ID.get(governorateId);
   if (seed === undefined) return null;
   return { governorate: governorateSummary(seed), delegations: (DELEGATIONS.get(governorateId) ?? []).map(delegationSummary), provenance: 'simulated' };
 }
 
-export function getDelegationDetailData(delegationId: NodeId): DelegationDetail | null {
+export function getDelegationDetailData(delegationId: NodeId, incidents: readonly Incident[] = []): DelegationDetail | null {
+  return withIncidents(incidents, () => delegationDetail(delegationId));
+}
+
+function delegationDetail(delegationId: NodeId): DelegationDetail | null {
   const base = DELEGATION_BY_ID.get(delegationId);
   const seed = base === undefined ? undefined : SEED_BY_ID.get(base.governorateId);
   if (base === undefined || seed === undefined) return null;
@@ -703,8 +788,8 @@ export function getDelegationDetailData(delegationId: NodeId): DelegationDetail 
   };
 }
 
-export function getSectorStreetViewData(sectorId: NodeId): SectorStreetView | null {
-  return SECTORS.has(sectorId) ? streetViewOf(sectorId) : null;
+export function getSectorStreetViewData(sectorId: NodeId, incidents: readonly Incident[] = []): SectorStreetView | null {
+  return SECTORS.has(sectorId) ? withIncidents(incidents, () => streetViewOf(sectorId)) : null;
 }
 
 /** Governorate id that owns a delegation (search / deep links). */
@@ -720,7 +805,7 @@ export function governorateOfDelegation(delegationId: NodeId): NodeId | null {
 export function locateMeterPointData(houseId: NodeId, delegationId: NodeId): MeterPointLocation | null {
   const base = DELEGATION_BY_ID.get(delegationId);
   if (base === undefined || base.sectorIds.length === 0) return null;
-  const views = base.sectorIds.map(streetViewOf);
+  const views = base.sectorIds.map(baseStreetViewOf);
   const rank = (view: SectorStreetView) => (view.sector.connectivity === 'smart_ami' ? 0 : view.sector.connectivity === 'legacy_electrified' ? 1 : 2);
   const best = Math.min(...views.map(rank));
   const candidates = views.filter((view) => rank(view) === best);

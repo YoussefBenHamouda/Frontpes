@@ -33,7 +33,7 @@ function IncidentRow({ incident, request, onOpen }: { readonly incident: Inciden
   const { t, loc, fmt, place } = useT();
   return (
     <li>
-      <button type="button" onClick={onOpen} className="row-hover flex w-full items-start gap-3 px-2 py-4 text-left focus-ring sm:px-3">
+      <button type="button" onClick={onOpen} className="row-hover flex w-full items-start gap-3 px-2 py-4 text-start focus-ring sm:px-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <PriorityBadge priority={incident.ai.priority} />
@@ -55,11 +55,11 @@ function IncidentRow({ incident, request, onOpen }: { readonly incident: Inciden
             </p>
           )}
         </div>
-        <div className="hidden shrink-0 text-right sm:block">
+        <div className="hidden shrink-0 text-end sm:block">
           <p className="text-xs text-ink-muted">{t('incident.aiConfidence')}</p>
           <p className="font-semibold numeric text-ink">{fmt.percent(incident.ai.confidence * 100, 0)}</p>
         </div>
-        <ChevronRight aria-hidden="true" className="mt-1 size-5 shrink-0 text-ink-subtle" />
+        <ChevronRight aria-hidden="true" className="mt-1 size-5 shrink-0 text-ink-subtle rtl:-scale-x-100" />
       </button>
     </li>
   );
@@ -162,8 +162,8 @@ export function IncidentsPage({ navigate }: PageProps) {
               options={(['active', 'awaiting', 'closed', 'all'] as const).map((value) => ({ value, label: t(`incidents.filter.${value}`) }))}
             />
             <div className="relative lg:w-72">
-              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
-              <TextInput value={query} onChange={setQuery} type="search" ariaLabel={t('incidents.search')} placeholder={t('incidents.search')} className="pl-9" />
+              <Search aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
+              <TextInput value={query} onChange={setQuery} type="search" ariaLabel={t('incidents.search')} placeholder={t('incidents.search')} className="ps-9" />
             </div>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -179,7 +179,7 @@ export function IncidentsPage({ navigate }: PageProps) {
                     onClick={() => togglePriority(priority)}
                     data-tone={PRIORITY_SPEC[priority].tone}
                     className={cn(
-                      'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors focus-ring max-md:min-h-11',
+                      'inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[0.8125rem] font-medium transition-colors focus-ring max-md:min-h-11',
                       on ? 'tone-soft tone-border' : 'border-line text-ink-muted hover:text-ink',
                     )}
                   >

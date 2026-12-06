@@ -112,13 +112,13 @@ import {
   isKnownNode,
   type HouseDef,
 } from './mock/topology';
+import { incidentNodeState, isActiveIncident } from '@/lib/incidents';
 import { getDelegationDetailData, getGovernorateDetailData, getNationalOverviewData, getRegionDetailData, getSectorStreetViewData, locateMeterPointData } from './mock/tiers';
 
 /* ========================================================================= */
 /* Helpers                                                                   */
 /* ========================================================================= */
 
-const ACTIVE_STATUSES: readonly IncidentStatus[] = ['awaiting_decision', 'approved', 'dispatched'];
 const MEASURED_WINDOW_DAYS = 90;
 
 /** Every snapshot this adapter serves is the deterministic frontend demo seed. */
@@ -139,26 +139,6 @@ function emptyCounts(): Record<NodeState, number> {
   };
 }
 
-function isActive(incident: Incident): boolean {
-  return ACTIVE_STATUSES.includes(incident.status);
-}
-
-/** Node state an incident imposes on the houses it affects (null = none). */
-function stateFromIncident(incident: Incident): NodeState | null {
-  const outageMeasured = incident.ai.anomalyType === 'outage' && incident.source !== 'client_request';
-  switch (incident.status) {
-    case 'awaiting_decision':
-      return outageMeasured ? 'power_off' : 'ai_anomaly';
-    case 'approved':
-      return outageMeasured ? 'power_off' : 'confirmed_fault';
-    case 'dispatched':
-      return 'under_investigation';
-    case 'resolved':
-    case 'rejected':
-      return null;
-  }
-}
-
 interface HouseCondition extends MeterCondition {
   readonly incidentId: IncidentId | null;
 }
@@ -166,7 +146,7 @@ interface HouseCondition extends MeterCondition {
 function houseConditions(incidents: readonly Incident[]): Map<HouseId, HouseCondition> {
   const result = new Map<HouseId, HouseCondition>();
   for (const incident of incidents) {
-    const state = stateFromIncident(incident);
+    const state = incidentNodeState(incident);
     if (state === null) continue;
     for (const houseId of incident.affectedHouseIds) {
       const current = result.get(houseId);
@@ -782,6 +762,7 @@ const CATEGORY_BASE_PRIORITY: Readonly<Record<NewClientRequestInput['category'],
 const HAZARD_FACTOR: LocalizedText = {
   en: 'The description mentions possible signs of danger (such as smoke, sparks or burning).',
   fr: "La description mentionne des signes possibles de danger (fumée, étincelles ou odeur de brûlé).",
+  ar: 'سُجلت في الوصف علامات محتملة لخطر (مثل الدخان أو الشرر أو رائحة الحرق).',
 };
 
 function bumpPriority(priority: IncidentPriority): IncidentPriority {
@@ -918,8 +899,8 @@ const SERVICE_PROFILE: Readonly<Record<PlatformServiceId, { latency: readonly [n
 };
 
 const HEALTH_MESSAGES: Readonly<Record<Exclude<ServiceHealthStatus, 'operational'>, LocalizedText>> = {
-  degraded: { en: 'Elevated response times observed.', fr: 'Temps de réponse élevés observés.' },
-  down: { en: 'Not responding to health checks.', fr: 'Ne répond pas aux contrôles de santé.' },
+  degraded: { en: 'Elevated response times observed.', fr: 'Temps de réponse élevés observés.', ar: 'لوحظت أزمنة استجابة مرتفعة.' },
+  down: { en: 'Not responding to health checks.', fr: 'Ne répond pas aux contrôles de santé.', ar: 'لا يستجيب لفحوصات الحالة.' },
 };
 
 function serviceHealth(nowMs: number): ServiceHealth[] {
@@ -1028,7 +1009,7 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
       }
       const capacity = houseNodes.length * CAPACITY_KW_PER_HOUSE;
       const openIncidents = data().incidents.filter(
-        (incident) => isActive(incident) && incident.affectedHouseIds.some((id) => houseIds.has(id)),
+        (incident) => isActiveIncident(incident) && incident.affectedHouseIds.some((id) => houseIds.has(id)),
       ).length;
       const aggregate: AreaAggregate = {
         nodeId,
@@ -1051,27 +1032,27 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
     },
 
     async getNationalOverview() {
-      return getNationalOverviewData();
+      return getNationalOverviewData(data().incidents);
     },
 
     async getRegionDetail(regionId) {
-      return getRegionDetailData(regionId);
+      return getRegionDetailData(regionId, data().incidents);
     },
 
     async getGovernorateDetail(governorateId) {
-      const detail = getGovernorateDetailData(governorateId);
+      const detail = getGovernorateDetailData(governorateId, data().incidents);
       if (detail === null) throw new DataServiceError('not_found', `Unknown governorate ${governorateId}`);
       return detail;
     },
 
     async getDelegationDetail(delegationId) {
-      const detail = getDelegationDetailData(delegationId);
+      const detail = getDelegationDetailData(delegationId, data().incidents);
       if (detail === null) throw new DataServiceError('not_found', `Unknown delegation ${delegationId}`);
       return detail;
     },
 
     async getSectorStreetView(sectorId) {
-      const view = getSectorStreetViewData(sectorId);
+      const view = getSectorStreetViewData(sectorId, data().incidents);
       if (view === null) throw new DataServiceError('not_found', `Unknown sector ${sectorId}`);
       return view;
     },

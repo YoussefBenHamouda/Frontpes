@@ -2,12 +2,13 @@ import { lazy, Suspense, useEffect } from 'react';
 import type { DemoUser, DemoUserId } from '@/types';
 import { DEFAULT_SECTION, isSectionAllowed, type AppSection } from '@/app/navigation';
 import { useDataQuery } from '@/hooks/useDataQuery';
-import { translate } from '@/i18n/useT';
+import { isRtl, translate } from '@/i18n/useT';
 import { useHashRoute } from '@/lib/router';
 import { selectPreferences, selectSession, useDemoStore } from '@/store/useDemoStore';
 import { AppShell } from '@/components/shell/AppShell';
 import { LoginScreen } from '@/components/shell/LoginScreen';
-import { LoadingBlock, QueryBoundary } from '@/components/ui/Feedback';
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
+import { LoadingBlock, PageSkeleton, QueryBoundary } from '@/components/ui/Feedback';
 
 /* Pages are loaded on demand so each portal only downloads its own code. */
 const ClientHome = lazy(() => import('@/features/client/ClientHome').then((m) => ({ default: m.ClientHome })));
@@ -84,9 +85,11 @@ function AuthenticatedApp({ userId }: { readonly userId: DemoUserId }) {
         const navigate = (next: AppSection, param: string | null = null) => navigateHash(next, param);
         return (
           <AppShell user={user} section={section} onNavigate={(next, param) => navigate(next, param ?? null)}>
-            <Suspense fallback={<LoadingBlock lines={6} />}>
-              <Page key={`${user.id}:${scrollKey}`} user={user} navigate={navigate} section={section} param={route.param} />
-            </Suspense>
+            <ErrorBoundary key={`${user.id}:${scrollKey}`}>
+              <Suspense fallback={<PageSkeleton fullBleed={section === 'grid'} />}>
+                <Page user={user} navigate={navigate} section={section} param={route.param} />
+              </Suspense>
+            </ErrorBoundary>
           </AppShell>
         );
       }}
@@ -102,6 +105,7 @@ export function App() {
     const root = document.documentElement;
     root.classList.toggle('dark', preferences.theme === 'dark');
     root.lang = preferences.language;
+    root.dir = isRtl(preferences.language) ? 'rtl' : 'ltr';
     document.title = translate(preferences.language, 'app.documentTitle');
   }, [preferences.theme, preferences.language]);
 

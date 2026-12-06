@@ -1,3 +1,4 @@
+import { effectiveProvenance } from '@/lib/provenance';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type {
@@ -51,10 +52,11 @@ export function NodeStateBadge({ state, className }: { readonly state: NodeState
 
 export function ProvenanceBadge({ provenance, className }: { readonly provenance: Provenance; readonly className?: string }) {
   const { t } = useT();
-  const spec = PROVENANCE_SPEC[provenance];
+  const shown = effectiveProvenance(provenance);
+  const spec = PROVENANCE_SPEC[shown];
   return (
-    <ToneBadge tone={spec.tone} icon={spec.icon} className={className} title={t(`provenance.${provenance}.hint`)}>
-      {t(`provenance.${provenance}`)}
+    <ToneBadge tone={spec.tone} icon={spec.icon} className={className} title={t(`provenance.${shown}.hint`)}>
+      {t(`provenance.${shown}`)}
     </ToneBadge>
   );
 }

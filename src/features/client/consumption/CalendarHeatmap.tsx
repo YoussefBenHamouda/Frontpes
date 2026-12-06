@@ -87,7 +87,7 @@ export function DayCalendar({ series, selected, onSelect }: { readonly series: C
         <thead>
           <tr>
             {weekdayNames.map((name) => (
-              <th key={name} scope="col" className="pb-1 text-left text-[0.6875rem] font-medium uppercase tracking-wide text-ink-subtle">
+              <th key={name} scope="col" className="pb-1 text-start text-[0.6875rem] font-medium uppercase tracking-wide text-ink-subtle">
                 {name}
               </th>
             ))}
@@ -113,7 +113,7 @@ export function DayCalendar({ series, selected, onSelect }: { readonly series: C
                       title={label}
                       aria-pressed={selected === point.start}
                       data-level={level ?? 'none'}
-                      className={cn('heat-cell group flex min-h-16 w-full flex-col justify-between gap-0.5 px-1.5 pb-1.5 pt-2 text-left focus-ring sm:h-16 sm:gap-0 sm:px-2', point.isPeak && 'is-peak', variation !== null && 'is-unusual', selected === point.start && 'is-selected')}
+                      className={cn('heat-cell group flex min-h-16 w-full flex-col justify-between gap-0.5 px-1.5 pb-1.5 pt-2 text-start focus-ring sm:h-16 sm:gap-0 sm:px-2', point.isPeak && 'is-peak', variation !== null && 'is-unusual', selected === point.start && 'is-selected')}
                     >
                       {/* Phones show the day number only; the full date is in the label and the side panel. */}
                       <span className="flex items-baseline justify-between gap-1">

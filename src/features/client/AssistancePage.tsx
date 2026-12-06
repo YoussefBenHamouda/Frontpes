@@ -288,9 +288,11 @@ function NewRequestForm({ userId, onCreated }: { readonly userId: PageProps['use
                   role="radio"
                   aria-checked={checked}
                   onClick={() => setCategory(value)}
-                  className={cn('category-tile flex min-h-20 flex-col items-start justify-between gap-2 rounded-xl p-3 text-left focus-ring', checked && 'is-checked')}
+                  className={cn('category-tile flex min-h-14 items-center gap-3 rounded-xl px-3 py-2.5 text-left focus-ring', checked && 'is-checked')}
                 >
-                  <Icon aria-hidden="true" className="size-5" strokeWidth={1.75} />
+                  <span aria-hidden="true" className="category-icon">
+                    <Icon className="size-4" strokeWidth={1.9} />
+                  </span>
                   <span className="text-[0.8125rem] font-medium leading-snug">{t(`requestCategory.${value}`)}</span>
                 </button>
               );

@@ -51,6 +51,7 @@ import type {
   ServiceHealth,
   ServiceHealthStatus,
   SolarAdvisorEstimate,
+  RoofOrientation,
   SolarAdvisorInput,
   SupervisorDecision,
   SupervisorDecisionInput,
@@ -58,7 +59,7 @@ import type {
   TriggeredScenario,
   BreadcrumbItem,
 } from '@/types';
-import { BATTERY_SIZE_RANGE_KWH, CAPACITY_RANGE_BUCKET, INCIDENT_PRIORITIES, NODE_STATE_SEVERITY, PLATFORM_SERVICE_IDS } from '@/types';
+import { BATTERY_SIZE_RANGE_KWH, CAPACITY_RANGE_BUCKET, PANEL_AREA_M2, PANEL_COUNT_RANGE, INCIDENT_PRIORITIES, NODE_STATE_SEVERITY, PLATFORM_SERVICE_IDS } from '@/types';
 import { useDemoStore } from '@/store/useDemoStore';
 import { DataServiceError, type ClientRequestFilter, type IDataService } from './dataService';
 import {
@@ -544,35 +545,89 @@ function consumptionSeries(house: HouseDef, view: ConsumptionView, nowMs: number
   };
 }
 
+/** Annual yield factor and hourly spread for each roof orientation. */
+const ORIENTATION_MODEL: Readonly<Record<RoofOrientation, { readonly yield: number; readonly spread: number }>> = {
+  south: { yield: 1, spread: 0 },
+  south_east_west: { yield: 0.95, spread: 0.2 },
+  east_west: { yield: 0.85, spread: 0.5 },
+};
+
+const BATTERY_USABLE_SHARE = 0.9;
+/** A typical eight-day run: sunny days, then a two-day dull spell (mean yield preserved), so storage meets real gaps. */
+const WEATHER_PATTERN: readonly number[] = [1.25, 1.25, 1.25, 1.25, 1.2, 0.95, 0.6, 0.25];
+const BATTERY_ONE_WAY_EFFICIENCY = 0.95;
+const EVENING_START_HOUR = 18;
+const EVENING_END_HOUR = 22;
+
+/** Wider, flatter day curve for east/west roofs (energy preserved). */
+function spreadShape(shape: readonly number[], spread: number): number[] {
+  return shape.map((value, hour) => {
+    if (spread === 0) return value;
+    const before = shape[hour - 1] ?? 0;
+    const after = shape[hour + 1] ?? 0;
+    return value * (1 - spread) + (before + after) * (spread / 2);
+  });
+}
+
 function solarEstimate(house: HouseDef, input: SolarAdvisorInput, nowMs: number): SolarAdvisorEstimate {
   const year = localParts(nowMs).year;
-  const batteryKwh = clamp(input.batteryKwh, BATTERY_SIZE_RANGE_KWH.min, BATTERY_SIZE_RANGE_KWH.max);
+  const panelCount = Math.round(clamp(input.panelCount, PANEL_COUNT_RANGE.min, PANEL_COUNT_RANGE.max));
+  const batteryKwh = Math.round(clamp(input.batteryKwh, BATTERY_SIZE_RANGE_KWH.min, BATTERY_SIZE_RANGE_KWH.max));
+  const capacityKwp = (panelCount * input.panelWattage) / 1000;
+  const orientation = ORIENTATION_MODEL[input.orientation];
+  const usable = input.batteryEnabled ? batteryKwh * BATTERY_USABLE_SHARE : 0;
   let production = 0;
-  let selfUsed = 0;
+  let direct = 0;
+  let fromBattery = 0;
+  let exported = 0;
+  let imported = 0;
+  let eveningDemand = 0;
+  let eveningCovered = 0;
   for (let month = 0; month < 12; month += 1) {
     const days = daysInMonth(year, month);
-    const shape = pvShapeForMonth(month);
-    const dailyYield = input.capacityKwp * pvYieldForMonth(month) * 0.92 * 0.885;
-    let direct = 0;
-    let surplus = 0;
-    let deficit = 0;
-    let dayProduction = 0;
-    for (let hour = 0; hour < 24; hour += 1) {
-      const demand = demandProfileHour(hour) * seasonalDemand(month) * house.demandScale;
-      const gen = dailyYield * (shape[hour] ?? 0);
-      dayProduction += gen;
-      direct += Math.min(demand, gen);
-      surplus += Math.max(0, gen - demand);
-      deficit += Math.max(0, demand - gen);
+    const shape = spreadShape(pvShapeForMonth(month), orientation.spread);
+    const dailyYield = capacityKwp * pvYieldForMonth(month) * 0.92 * 0.885 * orientation.yield;
+    // The weather run twice: the first settles the battery's charge, the second is counted.
+    const weight = days / WEATHER_PATTERN.length;
+    let soc = 0;
+    for (let index = 0; index < WEATHER_PATTERN.length * 2; index += 1) {
+      const count = index >= WEATHER_PATTERN.length;
+      const weather = WEATHER_PATTERN[index % WEATHER_PATTERN.length] ?? 1;
+      for (let hour = 0; hour < 24; hour += 1) {
+        const demand = demandProfileHour(hour) * seasonalDemand(month) * house.demandScale;
+        const gen = dailyYield * weather * (shape[hour] ?? 0);
+        const used = Math.min(demand, gen);
+        const surplus = gen - used;
+        const charge = Math.min(surplus * BATTERY_ONE_WAY_EFFICIENCY, usable - soc);
+        soc += charge;
+        const deficit = demand - used;
+        const delivered = Math.min(deficit, soc * BATTERY_ONE_WAY_EFFICIENCY);
+        soc -= delivered / BATTERY_ONE_WAY_EFFICIENCY;
+        if (!count) continue;
+        production += gen * weight;
+        direct += used * weight;
+        fromBattery += delivered * weight;
+        exported += (surplus - charge / BATTERY_ONE_WAY_EFFICIENCY) * weight;
+        imported += (deficit - delivered) * weight;
+        if (hour >= EVENING_START_HOUR && hour < EVENING_END_HOUR) {
+          eveningDemand += demand * weight;
+          eveningCovered += (used + delivered) * weight;
+        }
+      }
     }
-    const shifted = input.batteryEnabled ? Math.min(surplus, batteryKwh * 0.9) * 0.92 : 0;
-    selfUsed += (direct + Math.min(shifted, deficit)) * days;
-    production += dayProduction * days;
   }
+  const selfUsed = direct + fromBattery;
   return {
-    input: { ...input, batteryKwh },
+    input: { ...input, panelCount, batteryKwh },
+    capacityKwp: round(capacityKwp, 2),
+    panelAreaM2: round(panelCount * PANEL_AREA_M2[input.panelWattage], 1),
     annualProductionKwh: Math.round(production),
+    directSelfUseKwh: Math.round(direct),
+    batteryToHomeKwh: Math.round(fromBattery),
+    exportKwh: Math.round(Math.max(0, exported)),
+    gridImportKwh: Math.round(imported),
     selfConsumptionPct: production > 0 ? round((selfUsed / production) * 100, 0) : 0,
+    eveningCoveragePct: eveningDemand > 0 ? round((eveningCovered / eveningDemand) * 100, 0) : 0,
     co2AvoidedKgPerYear: Math.round(production * GRID_EMISSION_KG_PER_KWH),
     basisAnnualConsumptionKwh: Math.round(houseAnnualDemandKwh(house, year)),
     provenance: 'estimated',
@@ -885,7 +940,11 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
     },
 
     async searchNodes(query, limit) {
-      const needle = query.trim().toLowerCase();
+      // Accept readable labels too: "House 3", "Maison 3" and "house_03" all find the same meter.
+      const needle = query
+        .trim()
+        .toLowerCase()
+        .replace(/\b(?:house|maison)[\s_]*(\d{1,2})\b/,(_match, digits: string) => `house_${digits.padStart(2, '0')}`);
       if (needle === '') return [];
       const snapshot = buildSnapshot(now());
       const results: NodeSearchResult[] = [];

@@ -65,7 +65,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
   };
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="app-ambient flex min-h-dvh flex-col">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-raised"

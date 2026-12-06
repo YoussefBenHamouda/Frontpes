@@ -314,26 +314,49 @@ export interface ConsumptionSeries {
 
 /* --- Green Energy Advisor (educational simulator) ----------------------- */
 
-export const SOLAR_CAPACITY_OPTIONS_KWP = [3, 5, 8] as const;
-export type SolarCapacityKwp = (typeof SOLAR_CAPACITY_OPTIONS_KWP)[number];
+/** Panels on the roof: free choice, presets are only shortcuts. */
+export const PANEL_COUNT_RANGE = { min: 0, max: 24, step: 1 } as const;
+export const PANEL_COUNT_PRESETS = [6, 12, 18] as const;
 
-export const BATTERY_SIZE_RANGE_KWH = { min: 5, max: 15, step: 1 } as const;
+export const PANEL_WATTAGES = [400, 450, 550] as const;
+export type PanelWattage = (typeof PANEL_WATTAGES)[number];
+
+/** Typical module footprint (m²) for each rating. */
+export const PANEL_AREA_M2: Readonly<Record<PanelWattage, number>> = { 400: 1.95, 450: 2.1, 550: 2.58 };
+
+export const ROOF_ORIENTATIONS = ['south', 'south_east_west', 'east_west'] as const;
+export type RoofOrientation = (typeof ROOF_ORIENTATIONS)[number];
+
+export const BATTERY_SIZE_RANGE_KWH = { min: 0, max: 30, step: 1 } as const;
 
 export interface SolarAdvisorInput {
-  readonly capacityKwp: SolarCapacityKwp;
+  /** Clamped to PANEL_COUNT_RANGE. */
+  readonly panelCount: number;
+  readonly panelWattage: PanelWattage;
+  readonly orientation: RoofOrientation;
   readonly batteryEnabled: boolean;
   /** Ignored when `batteryEnabled` is false; clamped to BATTERY_SIZE_RANGE_KWH. */
   readonly batteryKwh: number;
 }
 
-/** Indicative, educational estimate only — always badged "Estimated". */
+/** Indicative, educational estimate only — always badged "Estimated". No costs or tariffs. */
 export interface SolarAdvisorEstimate {
   readonly input: SolarAdvisorInput;
+  readonly capacityKwp: number;
+  readonly panelAreaM2: number;
   readonly annualProductionKwh: number;
+  /** Solar used by the home as it is produced. */
+  readonly directSelfUseKwh: number;
+  /** Solar stored in the battery and used later by the home. */
+  readonly batteryToHomeKwh: number;
+  readonly exportKwh: number;
+  readonly gridImportKwh: number;
   readonly selfConsumptionPct: number;
+  /** Share of the 18:00–22:00 household use covered by solar or the battery. */
+  readonly eveningCoveragePct: number;
   readonly co2AvoidedKgPerYear: number;
-  /** The household's own measured annual consumption used as the basis, if known. */
-  readonly basisAnnualConsumptionKwh: number | null;
+  /** The household's typical annual consumption used as the basis (derived from meter readings). */
+  readonly basisAnnualConsumptionKwh: number;
   readonly provenance: Extract<Provenance, 'estimated'>;
 }
 

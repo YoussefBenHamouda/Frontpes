@@ -12,7 +12,7 @@ interface NodeHoverCardProps {
 
 /** Desktop-only summary shown on hover/focus; not interactive. */
 export function NodeHoverCard({ node, leftPct, topPct }: NodeHoverCardProps) {
-  const { t, fmt } = useT();
+  const { t, fmt, place } = useT();
   const clampedLeft = Math.min(85, Math.max(15, leftPct));
   return (
     <div
@@ -21,7 +21,7 @@ export function NodeHoverCard({ node, leftPct, topPct }: NodeHoverCardProps) {
       style={{ left: `${clampedLeft.toString()}%`, top: `calc(${topPct.toString()}% - 10px)` }}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="truncate font-semibold text-ink">{node.level === 'country' ? t('grid.countryName') : node.name}</p>
+        <p className="truncate font-semibold text-ink">{node.level === 'country' ? t('grid.countryName') : place(node.name)}</p>
         <NodeStateBadge state={node.state} />
       </div>
       {node.level === 'house' ? (

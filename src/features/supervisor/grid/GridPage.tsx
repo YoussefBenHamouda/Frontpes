@@ -8,12 +8,12 @@ import { useT } from '@/i18n/useT';
 import { Card, PageHeader } from '@/components/ui/Card';
 import { QueryBoundary } from '@/components/ui/Feedback';
 import { Segmented } from '@/components/ui/Form';
-import { GraphCanvas } from './GraphCanvas';
+import { TunisiaGridMap } from '../map/TunisiaGridMap';
 import { GridBreadcrumbs, GridLegend, GridListView, GridStatsBar } from './GridPanels';
 import { GridSearch } from './GridSearch';
 import { HouseDrawer } from './HouseDrawer';
 
-type ViewMode = 'graph' | 'list';
+type ViewMode = 'map' | 'list';
 
 function pathTo(snapshot: GridSnapshot, nodeId: NodeId): BreadcrumbItem[] {
   const path: BreadcrumbItem[] = [];
@@ -39,7 +39,7 @@ export function GridPage({ navigate, focusParam }: PageProps & { readonly focusP
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const snapshotQuery = useDataQuery('grid-snapshot', (s) => s.getGridSnapshot(), { refreshIntervalMs: 60_000 });
   const [focusId, setFocusId] = useState<NodeId | null>(null);
-  const [view, setView] = useState<ViewMode>('graph');
+  const [view, setView] = useState<ViewMode>('map');
   const [houseId, setHouseId] = useState<NodeId | null>(null);
   const appliedParam = useRef(false);
   const snapshot = snapshotQuery.data;
@@ -72,9 +72,17 @@ export function GridPage({ navigate, focusParam }: PageProps & { readonly focusP
     setHouseId(result.level === 'house' ? result.nodeId : null);
   };
 
-  const goUp = () => {
-    if (focus?.parentId !== null && focus?.parentId !== undefined) setFocusId(focus.parentId);
-  };
+  const viewSwitch = (
+    <Segmented
+      ariaLabel={t('grid.viewMode')}
+      value={view}
+      onChange={setView}
+      options={[
+        { value: 'map', label: t('grid.viewGraph') },
+        { value: 'list', label: t('grid.viewList') },
+      ]}
+    />
+  );
 
   return (
     <div>
@@ -89,39 +97,32 @@ export function GridPage({ navigate, focusParam }: PageProps & { readonly focusP
             <div className="space-y-4">
               <GridStatsBar aggregate={aggregate.data} name={focus.level === 'country' ? t('grid.countryName') : focus.name} />
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-                <Card
-                  bodyClassName="p-2 sm:p-3"
-                  title={<GridBreadcrumbs path={pathTo(snap, focus.id)} onSelect={setFocusId} />}
-                  actions={
-                    <Segmented
-                      ariaLabel={t('grid.viewMode')}
-                      value={view}
-                      onChange={setView}
-                      options={[
-                        { value: 'graph', label: t('grid.viewGraph') },
-                        { value: 'list', label: t('grid.viewList') },
-                      ]}
-                    />
-                  }
-                >
-                  {view === 'graph' ? (
-                    <GraphCanvas
+                {view === 'map' ? (
+                  <section className="card min-w-0 overflow-hidden">
+                    <TunisiaGridMap
                       snapshot={snap}
                       focus={focus}
-                      mode={isMobile ? 'stacked' : 'radial'}
-                      onDrill={setFocusId}
-                      onOpenHouse={setHouseId}
-                      onGoUp={goUp}
+                      path={pathTo(snap, focus.id)}
                       selectedHouseId={houseId}
+                      onFocus={setFocusId}
+                      onOpenHouse={setHouseId}
+                      viewSwitch={viewSwitch}
+                      hoverEnabled={!isMobile}
                     />
-                  ) : (
+                    <p className="flex items-center gap-1.5 px-4 py-2.5 text-xs text-ink-subtle">
+                      <Network aria-hidden="true" className="size-3.5" />
+                      {isMobile ? t('map.helpMobile') : t('map.help')}
+                    </p>
+                  </section>
+                ) : (
+                  <Card bodyClassName="p-2 sm:p-3" title={<GridBreadcrumbs path={pathTo(snap, focus.id)} onSelect={setFocusId} />} actions={viewSwitch}>
                     <GridListView focus={focus} snapshot={snap} onDrill={setFocusId} onOpenHouse={setHouseId} />
-                  )}
-                  <p className="flex items-center gap-1.5 px-2 pb-1 pt-2 text-xs text-ink-subtle">
-                    {view === 'graph' ? <Network aria-hidden="true" className="size-3.5" /> : <List aria-hidden="true" className="size-3.5" />}
-                    {isMobile ? t('grid.helpMobile') : t('grid.helpDesktop')}
-                  </p>
-                </Card>
+                    <p className="flex items-center gap-1.5 px-2 pb-1 pt-2 text-xs text-ink-subtle">
+                      <List aria-hidden="true" className="size-3.5" />
+                      {t('grid.helpList')}
+                    </p>
+                  </Card>
+                )}
                 <Card>
                   <GridLegend counts={focus.stateCounts} />
                 </Card>

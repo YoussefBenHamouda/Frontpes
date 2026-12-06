@@ -30,7 +30,7 @@ function matchesStatus(incident: Incident, filter: StatusFilter): boolean {
 }
 
 function IncidentRow({ incident, request, onOpen }: { readonly incident: Incident; readonly request: ClientRequest | undefined; readonly onOpen: () => void }) {
-  const { t, loc, fmt } = useT();
+  const { t, loc, fmt, place } = useT();
   return (
     <li>
       <button type="button" onClick={onOpen} className="flex w-full items-start gap-3 px-4 py-4 text-left transition-colors hover:bg-surface-muted focus-ring sm:px-5">
@@ -45,6 +45,7 @@ function IncidentRow({ incident, request, onOpen }: { readonly incident: Inciden
           <p className="mt-0.5 text-sm text-ink-muted">
             {incident.id} · {[incident.location.nodeName, incident.location.neighborhoodName, incident.location.regionName]
               .filter((part, index, all): part is string => part !== null && all.indexOf(part) === index)
+              .map(place)
               .join(', ')}{' '}
             · {fmt.relative(incident.detectedAt, Date.now())}
           </p>
@@ -133,7 +134,7 @@ export function IncidentsPage({ navigate }: PageProps) {
     <div className="space-y-5">
       <PageHeader title={t('incidents.title')} description={t('incidents.description')} />
 
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
         {(
           [
             ['incidents.countAwaiting', counts.awaiting, 'ai_anomaly'],
@@ -142,9 +143,9 @@ export function IncidentsPage({ navigate }: PageProps) {
             ['incidents.countOpenRequests', counts.requests, 'under_investigation'],
           ] as const
         ).map(([key, value, tone]) => (
-          <div key={key} className="card flex items-center justify-between gap-2 px-4 py-3">
+          <div key={key} className="flex flex-col gap-1 bg-surface px-5 py-4">
             <dt className="text-sm text-ink-muted">{t(key)}</dt>
-            <dd data-tone={tone} className="tone-text text-2xl font-semibold numeric">
+            <dd data-tone={tone} className="tone-text text-[1.75rem] font-semibold leading-none numeric">
               {value}
             </dd>
           </div>

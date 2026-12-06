@@ -13,7 +13,7 @@ import { EmptyState, InlineAlert, LoadingBlock, QueryBoundary } from '@/componen
 import { Segmented, Switch } from '@/components/ui/Form';
 import { TimelineChart, buildTimeline, type TimelineRange } from './consumption/TimelineChart';
 import { DayCalendar, HeatLegend, HourStrip } from './consumption/CalendarHeatmap';
-import { percentChange, sumKwh } from './consumption/analysis';
+import { isIncomplete, percentChange, sumKwh } from './consumption/analysis';
 
 type Mode = 'timeline' | 'calendar';
 
@@ -276,12 +276,18 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
                     return <p className="text-sm text-ink-muted">{t('heatmap.selectHint')}</p>;
                   }
                   const average = monthly.data.averageKwh;
-                  const diff = point.kwh === null || average === null || average === 0 ? null : ((point.kwh - average) / average) * 100;
+                  const partial = point.kwh !== null && isIncomplete(point, monthly.data.bucket, Date.now());
+                  const diff = partial || point.kwh === null || average === null || average === 0 ? null : ((point.kwh - average) / average) * 100;
+                  const scale = Math.max(point.kwh ?? 0, average ?? 0, ...monthly.data.points.map((candidate) => candidate.kwh ?? 0));
+                  const compareRows: readonly (readonly [string, number | null, boolean])[] = [
+                    [partial ? `${t('heatmap.thisDay')} (${t('heatmap.soFar')})` : t('heatmap.thisDay'), point.kwh, true],
+                    [t('heatmap.average30'), average, false],
+                  ];
                   return (
                     <div>
                       <p className="text-eyebrow uppercase text-ink-subtle">{fmt.date(point.start)}</p>
                       <p className="mt-2 flex items-baseline gap-1">
-                        <span className="numeric text-[1.75rem] font-semibold tracking-[-0.02em] text-ink">{point.kwh === null ? '—' : fmt.number(point.kwh, 1)}</span>
+                        <span className="numeric text-[1.75rem] font-semibold tracking-[-0.02em] text-ink">{point.kwh === null ? '—' : fmt.number(point.kwh, 1, 1)}</span>
                         <span className="text-sm text-ink-subtle">{t('unit.kwh')}</span>
                       </p>
                       {diff !== null && (
@@ -290,6 +296,19 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
                         </p>
                       )}
                       {point.isPeak && <p className="mt-2 text-sm font-medium text-warning-ink">{t('consumption.peakMarker')}</p>}
+                      <dl className="mt-4 space-y-2.5 border-t border-line-subtle pt-3.5">
+                        {compareRows.map(([label, value, own]) => (
+                          <div key={label}>
+                            <dt className="flex items-baseline justify-between gap-2 text-xs text-ink-muted">
+                              {label}
+                              <span className="numeric font-medium text-ink">{value === null ? '—' : t('unit.kwhValue', { value: fmt.number(value, 1, 1) })}</span>
+                            </dt>
+                            <dd aria-hidden="true" className="heat-bar mt-1 text-chart-load" data-dim={own ? undefined : 'true'}>
+                              <span style={{ width: `${(value === null || scale <= 0 ? 0 : (value / scale) * 100).toFixed(1)}%` }} />
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
                       <div className="mt-3">
                         <ProvenanceBadge provenance={point.provenance} />
                       </div>

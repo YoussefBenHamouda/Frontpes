@@ -19,9 +19,16 @@ export function translate(language: Language, key: TranslationKey, params?: Tran
   });
 }
 
+/** Turns internal house identifiers inside a place name into readable labels (house_03 → House 3 / Maison 3). */
+export function displayPlace(language: Language, name: string): string {
+  return name.replace(/\bhouse_(\d+)\b/g, (_match, digits: string) => translate(language, 'node.house', { number: Number(digits) }));
+}
+
 export interface I18n {
   readonly language: Language;
   readonly t: (key: TranslationKey, params?: TranslationParams) => string;
+  /** Readable place / node name for display. Internal IDs are never changed. */
+  readonly place: (name: string) => string;
   readonly loc: (text: LocalizedText) => string;
   readonly fmt: Formatters;
 }
@@ -32,6 +39,7 @@ export function useT(): I18n {
     () => ({
       language,
       t: (key, params) => translate(language, key, params),
+      place: (name) => displayPlace(language, name),
       loc: (text) => text[language],
       fmt: createFormatters(language),
     }),

@@ -13,6 +13,7 @@
  */
 import type { KeyboardEvent, ReactNode } from 'react';
 import { cn } from '@/lib/cn';
+import type { PanelWattage } from '@/types';
 
 export const HOUSE_COMPONENTS = ['roof', 'inverter', 'battery', 'house', 'grid'] as const;
 export type HouseComponent = (typeof HOUSE_COMPONENTS)[number];
@@ -69,16 +70,21 @@ function wallZ(v: number): number {
   return Z_BACK - ((Z_BACK - Z_FRONT) * v) / DEPTH;
 }
 
-/** Panels: 400 W modules, 5 per row along u, rows down the slope. */
-export function panelCount(capacityKwp: number): number {
-  return Math.round((capacityKwp * 1000) / 400);
-}
+/** Panels: 6 per row along u, up to 4 rows down the slope (24 modules). */
+const PANELS_PER_ROW = 6;
+export const MAX_ROOF_PANELS = 24;
+
+/** Module length down the slope grows with the rating (bigger 550 W modules). */
+const PANEL_LENGTH: Readonly<Record<PanelWattage, number>> = { 400: 1.5, 450: 1.58, 550: 1.68 };
 
 function panelCells(count: number): readonly (readonly [number, number])[] {
   const cells: [number, number][] = [];
-  for (let index = 0; index < count; index += 1) cells.push([index % 5, Math.floor(index / 5)]);
+  for (let index = 0; index < Math.min(count, MAX_ROOF_PANELS); index += 1) cells.push([index % PANELS_PER_ROW, Math.floor(index / PANELS_PER_ROW)]);
   return cells;
 }
+
+/** Battery drawn as stacked 5 kWh modules (two columns of three). */
+const BATTERY_MODULE_KWH = 5;
 
 /* --------------------------------------------------------------------- Parts */
 function Ground() {
@@ -153,9 +159,9 @@ function Roof({ toU, cut }: { readonly toU: number; readonly cut: boolean }) {
   );
 }
 
-function Panels({ count, ghost }: { readonly count: number; readonly ghost: boolean }) {
-  const cellU = 1.1;
-  const cellV = 1.62;
+function Panels({ count, ghost, wattage }: { readonly count: number; readonly ghost: boolean; readonly wattage: PanelWattage }) {
+  const cellU = 0.93;
+  const cellV = PANEL_LENGTH[wattage];
   const startU = 0.35;
   const startV = 0.05;
   const lift = ROOF_T + 0.08;
@@ -168,7 +174,7 @@ function Panels({ count, ghost }: { readonly count: number; readonly ghost: bool
         const v1 = v0 + cellV - 0.12;
         const z = (v: number) => wallZ(v) + lift;
         return (
-          <g key={`${col}-${row}`} className="house-panel" style={{ animationDelay: `${(index * 28).toString()}ms` }}>
+          <g key={`${col}-${row}`} className="house-panel" style={{ animationDelay: ghost ? undefined : `${((index % PANELS_PER_ROW) * 24).toString()}ms` }}>
             <polygon points={poly([u0, v0, z(v0)], [u1, v0, z(v0)], [u1, v1, z(v1)], [u0, v1, z(v1)])} />
             {!ghost && (
               <g className="house-panel-cells">
@@ -201,7 +207,7 @@ function GridPole() {
 }
 
 /** Technical room contents (cutaway only). */
-function TechRoom({ battery }: { readonly battery: boolean }) {
+function TechRoom({ batteryKwh }: { readonly batteryKwh: number }) {
   return (
     <g>
       {/* Floor slab with edge. */}
@@ -221,7 +227,7 @@ function TechRoom({ battery }: { readonly battery: boolean }) {
       <polygon className="house-wall-shade" points={poly([CUT, 0, 0], [CUT, DEPTH, 0], [CUT, DEPTH, Z_FRONT], [CUT, 0, Z_BACK])} />
       <polygon className="house-doorway" points={poly([CUT, 4.2, 0], [CUT, 5.2, 0], [CUT, 5.2, 2.05], [CUT, 4.2, 2.05])} />
       <polygon className="house-section" points={poly([CUT, 0, Z_BACK], [CUT, DEPTH, Z_FRONT], [CUT + 0.22, DEPTH, Z_FRONT], [CUT + 0.22, 0, Z_BACK])} />
-      <TechEquipment battery={battery} />
+      <TechEquipment batteryKwh={batteryKwh} />
     </g>
   );
 }
@@ -236,7 +242,33 @@ function Box({ u0, u1, v0, v1, z0, z1, className }: { readonly u0: number; reado
   );
 }
 
-function TechEquipment({ battery }: { readonly battery: boolean }) {
+function BatteryStack({ kwh }: { readonly kwh: number }) {
+  const modules = Math.ceil(kwh / BATTERY_MODULE_KWH);
+  const levels: { col: number; row: number; fill: number }[] = [];
+  for (let index = 0; index < modules; index += 1) {
+    levels.push({ col: Math.floor(index / 3), row: index % 3, fill: Math.min(1, (kwh - index * BATTERY_MODULE_KWH) / BATTERY_MODULE_KWH) });
+  }
+  // Back column first, bottom up, so nearer modules overlap correctly.
+  return (
+    <g className="house-battery-in">
+      {levels.map(({ col, row, fill }) => {
+        const v0 = col * 0.82;
+        const v1 = v0 + 0.75;
+        const z0 = row * 0.62;
+        const z1 = z0 + 0.56;
+        const top = z0 + 0.1 + (z1 - z0 - 0.2) * fill;
+        return (
+          <g key={`${col}-${row}`}>
+            <Box u0={8.2} u1={8.85} v0={v0} v1={v1} z0={z0} z1={z1} className="house-equip house-battery" />
+            <polygon className="house-battery-level" points={poly([8.3, v1, z0 + 0.1], [8.75, v1, z0 + 0.1], [8.75, v1, top], [8.3, v1, top])} />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+function TechEquipment({ batteryKwh }: { readonly batteryKwh: number }) {
   return (
     <g>
       {/* Inverter on the back wall. */}
@@ -245,11 +277,8 @@ function TechEquipment({ battery }: { readonly battery: boolean }) {
       {/* Grid meter / consumer unit. */}
       <Box u0={9.0} u1={9.65} v0={0} v1={0.22} z0={1.5} z1={2.3} className="house-equip house-meter" />
       {/* Wall battery. */}
-      {battery ? (
-        <g className="house-battery-in">
-          <Box u0={8.2} u1={8.85} v0={0} v1={0.75} z0={0} z1={1.75} className="house-equip house-battery" />
-          <polygon className="house-battery-level" points={poly([8.3, 0.75, 0.25], [8.75, 0.75, 0.25], [8.75, 0.75, 1.2], [8.3, 0.75, 1.2])} />
-        </g>
+      {batteryKwh > 0 ? (
+        <BatteryStack kwh={batteryKwh} />
       ) : (
         <polygon className="house-slot" points={poly([8.2, 0.75, 0], [8.85, 0.75, 0], [8.85, 0.75, 1.75], [8.2, 0.75, 1.75])} />
       )}
@@ -272,13 +301,18 @@ const ROUTES: Readonly<Record<HouseFlow, Route>> = {
   gridToHome: [[11.9, 0.4, 4.6], [LEN, 0.2, 3.0], [9.32, 0.3, 2.3], [8.0, 1.6, 1.0], [CUT, 4.6, 1.0], [4.6, 4.8, 1.0]],
 };
 
-function Flows({ weights }: { readonly weights: FlowWeights }) {
+/** Closed (compact) house: the grid feed runs down the visible gable wall to the meter instead of through the open technical room. */
+const COMPACT_ROUTES: Partial<Readonly<Record<HouseFlow, Route>>> = {
+  gridToHome: [[11.9, 0.4, 4.6], [LEN + 0.05, 0.5, 2.95], [LEN + 0.05, 1.6, 1.9], [LEN + 0.05, 3.4, 1.4]],
+};
+
+function Flows({ weights, compact }: { readonly weights: FlowWeights; readonly compact: boolean }) {
   return (
     <g className="house-flows">
       {HOUSE_FLOWS.map((flow) => {
         const weight = weights[flow];
         if (weight === undefined || weight <= 0) return null;
-        const d = path(ROUTES[flow]);
+        const d = path((compact ? COMPACT_ROUTES[flow] : undefined) ?? ROUTES[flow]);
         const width = 1.5 + Math.min(1, weight) * 3.5;
         return (
           <g key={flow} data-flow={flow}>
@@ -336,11 +370,13 @@ const HIT: Readonly<Record<HouseComponent, string>> = {
 /* -------------------------------------------------------------------- House */
 export interface IsoHouseProps {
   readonly variant: 'compact' | 'cutaway';
-  /** Installed PV capacity in kWp (0 = no panels). */
-  readonly capacityKwp?: number;
-  /** Dashed outline of a potential array (compact variant). */
-  readonly ghostCapacityKwp?: number;
-  readonly battery?: boolean;
+  /** Panels on the roof (0 = none, at most MAX_ROOF_PANELS drawn). */
+  readonly panels?: number;
+  readonly panelWattage?: PanelWattage;
+  /** Dashed outline of a potential array, shown when there are no panels. */
+  readonly ghostPanels?: number;
+  /** Battery capacity in kWh (0 = none); drawn as 5 kWh modules. */
+  readonly batteryKwh?: number;
   readonly flows?: FlowWeights;
   readonly paused?: boolean;
   readonly selected?: HouseComponent | null;
@@ -352,9 +388,10 @@ export interface IsoHouseProps {
 
 export function IsoHouse({
   variant,
-  capacityKwp = 0,
-  ghostCapacityKwp = 0,
-  battery = false,
+  panels = 0,
+  panelWattage = 400,
+  ghostPanels = 0,
+  batteryKwh = 0,
   flows,
   paused = false,
   selected = null,
@@ -365,8 +402,6 @@ export function IsoHouse({
 }: IsoHouseProps) {
   const cutaway = variant === 'cutaway';
   const bodyEnd = cutaway ? CUT : LEN;
-  const panels = panelCount(capacityKwp);
-  const ghost = panelCount(ghostCapacityKwp);
   const interactive = onSelect !== undefined && labels !== undefined;
   const hotspot = (id: HouseComponent, children: ReactNode) => (
     <Hotspot id={id} label={labels?.[id] ?? id} selected={selected === id} onSelect={interactive ? onSelect : undefined}>
@@ -406,7 +441,7 @@ export function IsoHouse({
 
       {cutaway && (
         <g>
-          <TechRoom battery={battery} />
+          <TechRoom batteryKwh={batteryKwh} />
           {hotspot('inverter', <polygon className="house-hit" points={HIT.inverter} />)}
           {hotspot('battery', <polygon className="house-hit" points={HIT.battery} />)}
         </g>
@@ -416,13 +451,13 @@ export function IsoHouse({
         'roof',
         <g>
           <Roof toU={bodyEnd} cut={cutaway} />
-          {ghost > 0 && panels === 0 && <Panels count={ghost} ghost />}
-          {panels > 0 && <Panels key={panels} count={Math.min(panels, cutaway ? 25 : 30)} ghost={false} />}
+          {ghostPanels > 0 && panels === 0 && <Panels count={ghostPanels} ghost wattage={panelWattage} />}
+          {panels > 0 && <Panels count={panels} ghost={false} wattage={panelWattage} />}
           {cutaway && <polygon className="house-hit" points={HIT.roof} />}
         </g>,
       )}
 
-      {flows !== undefined && <Flows weights={flows} />}
+      {flows !== undefined && <Flows weights={flows} compact={!cutaway} />}
     </svg>
   );
 }

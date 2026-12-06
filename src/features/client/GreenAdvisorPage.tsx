@@ -1,7 +1,7 @@
-import { useId, useState, type ChangeEvent, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, BatteryCharging, Check, GraduationCap, Leaf, MousePointerClick, Pause, Play, RotateCcw, Sun } from 'lucide-react';
-import type { SolarAdvisorEstimate, SolarAdvisorInput, SolarCapacityKwp } from '@/types';
-import { BATTERY_SIZE_RANGE_KWH, SOLAR_CAPACITY_OPTIONS_KWP } from '@/types';
+import { useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, BatteryCharging, Check, GraduationCap, Leaf, Minus, MousePointerClick, Pause, Play, Plus, RotateCcw, Sun } from 'lucide-react';
+import type { PanelWattage, RoofOrientation, SolarAdvisorEstimate, SolarAdvisorInput } from '@/types';
+import { BATTERY_SIZE_RANGE_KWH, PANEL_AREA_M2, PANEL_COUNT_PRESETS, PANEL_COUNT_RANGE, PANEL_WATTAGES, ROOF_ORIENTATIONS } from '@/types';
 import type { PageProps } from '@/App';
 import { useDataQuery } from '@/hooks/useDataQuery';
 import { useT } from '@/i18n/useT';
@@ -10,56 +10,70 @@ import { ProvenanceBadge, ToneBadge } from '@/components/ui/Badges';
 import { Button, IconButton } from '@/components/ui/Button';
 import { EmptyState, InlineAlert, LoadingBlock } from '@/components/ui/Feedback';
 import { Segmented, Switch } from '@/components/ui/Form';
-import { HOUSE_COMPONENTS, IsoHouse, panelCount, type FlowWeights, type HouseComponent, type HouseFlow } from './house/IsoHouse';
+import { HOUSE_COMPONENTS, IsoHouse, type FlowWeights, type HouseComponent, type HouseFlow } from './house/IsoHouse';
 
 type Scene = 'midday' | 'evening';
+/** `today` shows the home as measured (grid only); `solar` shows the simulated installation. */
+type Mode = 'today' | 'solar';
 type Step = 0 | 1 | 2;
 
-/** Annual energy balance derived from two estimates of the same model (battery on / off). */
+/** The user's design: every value is free within its range. */
+interface ArrayConfig {
+  readonly panelCount: number;
+  readonly panelWattage: PanelWattage;
+  readonly orientation: RoofOrientation;
+}
+
+const DEFAULT_ARRAY: ArrayConfig = { panelCount: 12, panelWattage: 450, orientation: 'south' };
+
+const clampStep = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(value)));
+
+/** Annual energy balance of one estimate. */
 interface Balance {
   readonly production: number;
-  readonly demand: number | null;
+  readonly demand: number;
   readonly selfUsed: number;
   readonly direct: number;
   readonly battery: number;
   readonly exported: number;
-  readonly imported: number | null;
-  readonly coveragePct: number | null;
+  readonly imported: number;
+  readonly coveragePct: number;
+  readonly eveningPct: number;
   readonly co2: number;
 }
 
-function balanceOf(estimate: SolarAdvisorEstimate, withoutBattery: SolarAdvisorEstimate | undefined): Balance {
-  const production = estimate.annualProductionKwh;
-  const selfUsed = (production * estimate.selfConsumptionPct) / 100;
-  const direct = withoutBattery === undefined ? selfUsed : (withoutBattery.annualProductionKwh * withoutBattery.selfConsumptionPct) / 100;
-  const battery = Math.max(0, selfUsed - direct);
+function balanceOf(estimate: SolarAdvisorEstimate): Balance {
+  const selfUsed = estimate.directSelfUseKwh + estimate.batteryToHomeKwh;
   const demand = estimate.basisAnnualConsumptionKwh;
   return {
-    production,
+    production: estimate.annualProductionKwh,
     demand,
     selfUsed,
-    direct: Math.min(direct, selfUsed),
-    battery,
-    exported: Math.max(0, production - selfUsed),
-    imported: demand === null ? null : Math.max(0, demand - selfUsed),
-    coveragePct: demand === null || demand === 0 ? null : Math.min(100, (selfUsed / demand) * 100),
+    direct: estimate.directSelfUseKwh,
+    battery: estimate.batteryToHomeKwh,
+    exported: estimate.exportKwh,
+    imported: estimate.gridImportKwh,
+    coveragePct: demand <= 0 ? 0 : Math.min(100, (selfUsed / demand) * 100),
+    eveningPct: estimate.eveningCoveragePct,
     co2: estimate.co2AvoidedKgPerYear,
   };
 }
 
-function flowWeights(balance: Balance, scene: Scene, battery: boolean): FlowWeights {
-  const scale = (value: number, total: number) => (total <= 0 ? 0 : Math.max(0.18, value / total));
+/** Line thickness follows each flow's share; zero flows disappear. */
+function flowWeights(balance: Balance, scene: Scene): FlowWeights {
+  const scale = (value: number, total: number) => (total <= 0 || value <= 0 ? 0 : Math.max(0.16, Math.min(1, value / total)));
   if (scene === 'midday') {
     return {
       solarToHome: scale(balance.direct, balance.production),
-      solarToBattery: battery ? scale(balance.battery, balance.production) : 0,
-      solarToGrid: balance.exported > 0 ? scale(balance.exported, balance.production) : 0,
+      solarToBattery: scale(balance.battery, balance.production),
+      solarToGrid: scale(balance.exported, balance.production),
     };
   }
-  const demand = balance.demand ?? balance.selfUsed;
+  const evening = balance.eveningPct / 100;
+  const batteryShare = balance.selfUsed <= 0 ? 0 : (balance.battery / balance.selfUsed) * evening;
   return {
-    batteryToHome: battery ? scale(balance.battery, demand) : 0,
-    gridToHome: balance.imported === null || balance.imported <= 0 ? 0 : scale(balance.imported, demand),
+    batteryToHome: batteryShare > 0 ? Math.max(0.16, Math.min(1, batteryShare * 1.4)) : 0,
+    gridToHome: Math.max(0.16, Math.min(1, 1 - batteryShare)),
   };
 }
 
@@ -71,7 +85,7 @@ const FLOW_LABEL: Readonly<Record<HouseFlow, 'advisor.flow.solarToHome' | 'advis
   gridToHome: 'advisor.flow.gridToHome',
 };
 
-function flowValue(flow: HouseFlow, balance: Balance): number | null {
+function flowValue(flow: HouseFlow, balance: Balance): number {
   switch (flow) {
     case 'solarToHome':
       return balance.direct;
@@ -90,85 +104,141 @@ function FlowSwatch({ flow }: { readonly flow: HouseFlow }) {
 }
 
 /* ----------------------------------------------------------------- Controls */
-function CapacityChoice({ value, onChange, large }: { readonly value: SolarCapacityKwp | null; readonly onChange: (value: SolarCapacityKwp) => void; readonly large: boolean }) {
-  const { t } = useT();
-  if (!large) {
-    return (
-      <Segmented
-        ariaLabel={t('advisor.capacity')}
-        value={(value ?? 5).toString()}
-        onChange={(next) => {
-          const capacity = SOLAR_CAPACITY_OPTIONS_KWP.find((option) => option.toString() === next);
-          if (capacity !== undefined) onChange(capacity);
-        }}
-        options={SOLAR_CAPACITY_OPTIONS_KWP.map((option) => ({ value: option.toString(), label: t('unit.kwpValue', { value: option }) }))}
-        className="w-full [&>button]:flex-1"
-      />
-    );
-  }
+interface StepperSliderProps {
+  readonly label: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly valueText: string;
+  readonly decreaseLabel: string;
+  readonly increaseLabel: string;
+  readonly onChange: (value: number) => void;
+  readonly disabled?: boolean;
+  readonly minLabel: string;
+  readonly maxLabel: string;
+}
+
+/** Continuous slider with − / + buttons (1-unit steps), for touch and keyboard alike. */
+function StepperSlider({ label, value, min, max, valueText, decreaseLabel, increaseLabel, onChange, disabled = false, minLabel, maxLabel }: StepperSliderProps) {
+  const sliderId = useId();
   return (
-    <div role="radiogroup" aria-label={t('advisor.capacity')} className="grid grid-cols-3 gap-2.5">
-      {SOLAR_CAPACITY_OPTIONS_KWP.map((option) => {
-        const selected = option === value;
-        return (
-          <button
-            key={option}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onChange(option)}
-            className={cn(
-              'lift flex min-h-28 flex-col items-start justify-between rounded-xl border bg-surface p-3.5 text-left focus-ring',
-              selected ? 'border-primary shadow-raised ring-2 ring-primary-soft' : 'border-line',
-            )}
-          >
-            <span className="flex w-full items-center justify-between">
-              <Sun aria-hidden="true" className={cn('size-4', selected ? 'text-primary' : 'text-ink-subtle')} strokeWidth={1.75} />
-              {selected && <Check aria-hidden="true" className="size-4 text-primary" />}
-            </span>
-            <span>
-              <span className="numeric block text-xl font-semibold tracking-[-0.02em] text-ink">{t('unit.kwpValue', { value: option })}</span>
-              <span className="numeric mt-0.5 block text-xs text-ink-muted">{t('advisor.panelsAndRoof', { panels: panelCount(option), area: Math.round(option * 5.5) })}</span>
-            </span>
-          </button>
-        );
-      })}
+    <div className={cn('transition-opacity', disabled && 'opacity-45')}>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <label htmlFor={sliderId} className="text-sm font-medium text-ink">
+          {label}
+        </label>
+        <output htmlFor={sliderId} className="numeric text-sm font-semibold text-primary" aria-live="polite">
+          {valueText}
+        </output>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <IconButton label={decreaseLabel} icon={Minus} disabled={disabled || value <= min} onClick={() => onChange(clampStep(value - 1, min, max))} className="border-line" />
+        <input
+          id={sliderId}
+          type="range"
+          min={min}
+          max={max}
+          step={1}
+          value={value}
+          disabled={disabled}
+          aria-valuetext={valueText}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(clampStep(Number(event.target.value), min, max))}
+          className="h-11 min-w-0 flex-1 cursor-pointer disabled:cursor-not-allowed"
+        />
+        <IconButton label={increaseLabel} icon={Plus} disabled={disabled || value >= max} onClick={() => onChange(clampStep(value + 1, min, max))} className="border-line" />
+      </div>
+      <div className="numeric flex justify-between px-12 text-xs text-ink-subtle max-md:px-14">
+        <span>{minLabel}</span>
+        <span>{maxLabel}</span>
+      </div>
+    </div>
+  );
+}
+
+function ArrayControls({ config, onChange }: { readonly config: ArrayConfig; readonly onChange: (next: ArrayConfig) => void }) {
+  const { t, fmt } = useT();
+  const kwp = (config.panelCount * config.panelWattage) / 1000;
+  const area = config.panelCount * PANEL_AREA_M2[config.panelWattage];
+  return (
+    <div className="space-y-5">
+      <div>
+        <StepperSlider
+          label={t('advisor.panels')}
+          value={config.panelCount}
+          min={PANEL_COUNT_RANGE.min}
+          max={PANEL_COUNT_RANGE.max}
+          valueText={t('advisor.panelsCount', { count: config.panelCount })}
+          decreaseLabel={t('advisor.panelsDecrease')}
+          increaseLabel={t('advisor.panelsIncrease')}
+          minLabel={PANEL_COUNT_RANGE.min.toString()}
+          maxLabel={PANEL_COUNT_RANGE.max.toString()}
+          onChange={(panelCount) => onChange({ ...config, panelCount })}
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs text-ink-muted">{t('advisor.presetsLabel')}</span>
+          {PANEL_COUNT_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              aria-pressed={config.panelCount === preset}
+              onClick={() => onChange({ ...config, panelCount: preset })}
+              className={cn('numeric min-h-9 rounded-full border px-3 text-xs font-medium focus-ring max-md:min-h-11', config.panelCount === preset ? 'border-primary bg-primary-soft text-primary' : 'border-line text-ink-muted hover:bg-surface-hover')}
+            >
+              {t('advisor.panelsCount', { count: preset })}
+            </button>
+          ))}
+        </div>
+        <p className="numeric mt-2 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+          <Sun aria-hidden="true" className="size-3.5 text-ink-subtle" />
+          {t('advisor.arraySummary', { kwp: fmt.number(kwp, 2, 1), area: fmt.number(area, 0) })}
+        </p>
+      </div>
+      <div>
+        <p className="mb-2 text-sm font-medium text-ink">{t('advisor.wattage')}</p>
+        <Segmented
+          ariaLabel={t('advisor.wattage')}
+          value={config.panelWattage.toString()}
+          onChange={(next) => {
+            const wattage = PANEL_WATTAGES.find((option) => option.toString() === next);
+            if (wattage !== undefined) onChange({ ...config, panelWattage: wattage });
+          }}
+          options={PANEL_WATTAGES.map((option) => ({ value: option.toString(), label: t('advisor.wattageValue', { value: option }) }))}
+          className="w-full [&>button]:flex-1"
+        />
+      </div>
+      <div>
+        <p className="mb-2 text-sm font-medium text-ink">{t('advisor.orientation')}</p>
+        <Segmented
+          ariaLabel={t('advisor.orientation')}
+          value={config.orientation}
+          onChange={(orientation) => onChange({ ...config, orientation })}
+          options={ROOF_ORIENTATIONS.map((option) => ({ value: option, label: t(`advisor.orientation.${option}`) }))}
+          className="w-full [&>button]:flex-1"
+        />
+        <p className="mt-1.5 text-xs text-ink-muted">{t('advisor.orientationHint')}</p>
+      </div>
     </div>
   );
 }
 
 function BatteryControls({ enabled, size, onEnabled, onSize }: { readonly enabled: boolean; readonly size: number; readonly onEnabled: (value: boolean) => void; readonly onSize: (value: number) => void }) {
   const { t } = useT();
-  const sliderId = useId();
   return (
     <div className="space-y-4">
       <Switch checked={enabled} onChange={onEnabled} label={t('advisor.battery')} description={t('advisor.batteryHint')} />
-      <div className={cn('transition-opacity', enabled ? '' : 'opacity-45')}>
-        <div className="mb-1 flex items-center justify-between">
-          <label htmlFor={sliderId} className="text-sm font-medium text-ink">
-            {t('advisor.batterySize')}
-          </label>
-          <output htmlFor={sliderId} className="numeric text-sm font-semibold text-primary">
-            {t('unit.kwhValue', { value: size })}
-          </output>
-        </div>
-        <input
-          id={sliderId}
-          type="range"
-          min={BATTERY_SIZE_RANGE_KWH.min}
-          max={BATTERY_SIZE_RANGE_KWH.max}
-          step={BATTERY_SIZE_RANGE_KWH.step}
-          value={size}
-          disabled={!enabled}
-          aria-valuetext={t('unit.kwhValue', { value: size })}
-          onChange={(event: ChangeEvent<HTMLInputElement>) => onSize(Number(event.target.value))}
-          className="h-11 w-full cursor-pointer disabled:cursor-not-allowed"
-        />
-        <div className="numeric flex justify-between text-xs text-ink-subtle">
-          <span>{t('unit.kwhValue', { value: BATTERY_SIZE_RANGE_KWH.min })}</span>
-          <span>{t('unit.kwhValue', { value: BATTERY_SIZE_RANGE_KWH.max })}</span>
-        </div>
-      </div>
+      <StepperSlider
+        label={t('advisor.batterySize')}
+        value={size}
+        min={BATTERY_SIZE_RANGE_KWH.min}
+        max={BATTERY_SIZE_RANGE_KWH.max}
+        valueText={t('unit.kwhValue', { value: size })}
+        decreaseLabel={t('advisor.batteryDecrease')}
+        increaseLabel={t('advisor.batteryIncrease')}
+        minLabel={t('unit.kwhValue', { value: BATTERY_SIZE_RANGE_KWH.min })}
+        maxLabel={t('unit.kwhValue', { value: BATTERY_SIZE_RANGE_KWH.max })}
+        disabled={!enabled}
+        onChange={onSize}
+      />
     </div>
   );
 }
@@ -192,7 +262,7 @@ function ResultRow({ label, value, unit, hint, swatch }: { readonly label: strin
   );
 }
 
-function Results({ balance, battery }: { readonly balance: Balance; readonly battery: boolean }) {
+function Results({ balance, battery, estimate }: { readonly balance: Balance; readonly battery: boolean; readonly estimate: SolarAdvisorEstimate }) {
   const { t, fmt } = useT();
   const kwhYear = t('unit.kwhPerYear');
   const share = (value: number) => (balance.production <= 0 ? 0 : (value / balance.production) * 100);
@@ -233,7 +303,14 @@ function Results({ balance, battery }: { readonly balance: Balance; readonly bat
       </div>
 
       <dl className="mt-4 divide-y divide-line-subtle">
-        <ResultRow label={t('advisor.result.demand')} hint={t('advisor.result.demandHint')} value={balance.demand === null ? '—' : fmt.number(balance.demand, 0)} unit={kwhYear} />
+        <ResultRow
+          label={t('advisor.result.system')}
+          hint={t('advisor.result.systemHint', { count: estimate.input.panelCount, watt: estimate.input.panelWattage, area: fmt.number(estimate.panelAreaM2, 0), orientation: t(`advisor.orientation.${estimate.input.orientation}`) })}
+          value={fmt.number(estimate.capacityKwp, 2, 1)}
+          unit={t('unit.kwp')}
+          swatch={<Sun aria-hidden="true" className="size-3.5 text-ink-subtle" />}
+        />
+        <ResultRow label={t('advisor.result.demand')} hint={t('advisor.result.demandHint')} value={fmt.number(balance.demand, 0)} unit={kwhYear} />
         <ResultRow
           label={t('advisor.selfConsumption')}
           hint={t('advisor.result.selfHint', { pct: fmt.percent(balance.production <= 0 ? 0 : (balance.selfUsed / balance.production) * 100, 0) })}
@@ -243,7 +320,8 @@ function Results({ balance, battery }: { readonly balance: Balance; readonly bat
         />
         {battery && <ResultRow label={t('advisor.result.battery')} hint={t('advisor.result.batteryHint')} value={fmt.number(balance.battery, 0)} unit={kwhYear} swatch={<FlowSwatch flow="solarToBattery" />} />}
         <ResultRow label={t('advisor.exported')} value={fmt.number(balance.exported, 0)} unit={kwhYear} swatch={<FlowSwatch flow="solarToGrid" />} />
-        <ResultRow label={t('advisor.result.coverage')} hint={t('advisor.result.coverageHint')} value={balance.coveragePct === null ? '—' : fmt.percent(balance.coveragePct, 0)} />
+        <ResultRow label={t('advisor.result.coverage')} hint={t('advisor.result.coverageHint')} value={fmt.percent(balance.coveragePct, 0)} />
+        <ResultRow label={t('advisor.result.evening')} hint={t('advisor.result.eveningHint')} value={fmt.percent(balance.eveningPct, 0)} swatch={battery ? <FlowSwatch flow="batteryToHome" /> : undefined} />
         <ResultRow label={t('advisor.co2Avoided')} value={fmt.number(balance.co2, 0)} unit={t('unit.kgPerYear')} swatch={<Leaf aria-hidden="true" className="size-3.5 text-success-ink" />} />
       </dl>
     </div>
@@ -259,21 +337,23 @@ const PART_KEYS: Readonly<Record<HouseComponent, { readonly title: 'advisor.part
   grid: { title: 'advisor.part.grid.title', body: 'advisor.part.grid.body' },
 };
 
-function PartDetail({ part, input, balance }: { readonly part: HouseComponent; readonly input: SolarAdvisorInput | null; readonly balance: Balance | null }) {
+function PartDetail({ part, estimate, balance }: { readonly part: HouseComponent; readonly estimate: SolarAdvisorEstimate | null; readonly balance: Balance | null }) {
   const { t, fmt } = useT();
   const figure = (() => {
-    if (input === null || balance === null) return null;
+    if (estimate === null || balance === null) return null;
+    const input: SolarAdvisorInput = estimate.input;
+    const kwp = fmt.number(estimate.capacityKwp, 2, 1);
     switch (part) {
       case 'roof':
-        return t('advisor.part.roof.figure', { kwp: input.capacityKwp, panels: panelCount(input.capacityKwp), kwh: fmt.number(balance.production, 0) });
+        return t('advisor.part.roof.figure', { kwp, panels: input.panelCount, kwh: fmt.number(balance.production, 0) });
       case 'inverter':
-        return t('advisor.part.inverter.figure', { kwp: input.capacityKwp });
+        return t('advisor.part.inverter.figure', { kwp });
       case 'battery':
-        return input.batteryEnabled ? t('advisor.part.battery.figure', { size: input.batteryKwh, kwh: fmt.number(balance.battery, 0) }) : t('advisor.part.battery.none');
+        return input.batteryEnabled && input.batteryKwh > 0 ? t('advisor.part.battery.figure', { size: input.batteryKwh, kwh: fmt.number(balance.battery, 0) }) : t('advisor.part.battery.none');
       case 'house':
-        return balance.demand === null ? null : t('advisor.part.house.figure', { kwh: fmt.number(balance.demand, 0) });
+        return t('advisor.part.house.figure', { kwh: fmt.number(balance.demand, 0) });
       case 'grid':
-        return t('advisor.part.grid.figure', { out: fmt.number(balance.exported, 0), in: balance.imported === null ? '—' : fmt.number(balance.imported, 0) });
+        return t('advisor.part.grid.figure', { out: fmt.number(balance.exported, 0), in: fmt.number(balance.imported, 0) });
     }
   })();
   return (
@@ -319,27 +399,45 @@ function Concepts() {
 /* --------------------------------------------------------------------- Page */
 export function GreenAdvisorPage({ user }: PageProps) {
   const { t, fmt } = useT();
-  const [capacity, setCapacity] = useState<SolarCapacityKwp | null>(null);
-  const [batteryEnabled, setBatteryEnabled] = useState(false);
-  const [batteryKwh, setBatteryKwh] = useState(10);
+  const [array, setArrayState] = useState<ArrayConfig>(DEFAULT_ARRAY);
+  const [mode, setMode] = useState<Mode>('today');
+  const [batteryEnabled, setBatteryEnabledState] = useState(false);
+  const [batteryKwh, setBatteryKwhState] = useState(10);
   const [step, setStep] = useState<Step>(0);
   const [setupDone, setSetupDone] = useState(false);
   const [scene, setScene] = useState<Scene>('midday');
   const [paused, setPaused] = useState(false);
   const [part, setPart] = useState<HouseComponent | null>(null);
   const houseId = user.houseId ?? '';
-  const enabled = user.houseId !== null && capacity !== null;
-  const input: SolarAdvisorInput | null = capacity === null ? null : { capacityKwp: capacity, batteryEnabled, batteryKwh };
-  const key = `${houseId}:${String(capacity)}`;
-  const estimate = useDataQuery(`solar:${key}:${String(batteryEnabled)}:${batteryKwh.toString()}`, (s) => s.estimateSolar(houseId, input ?? { capacityKwp: 5, batteryEnabled, batteryKwh }), { enabled });
-  const baseline = useDataQuery(`solar:${key}:false:${batteryKwh.toString()}`, (s) => s.estimateSolar(houseId, { capacityKwp: capacity ?? 5, batteryEnabled: false, batteryKwh }), {
-    enabled: enabled && batteryEnabled,
-  });
+  // Same cache key as Home and Consumption: the measured 30-day total.
+  const measured = useDataQuery(`consumption:${houseId}:monthly`, (s) => s.getConsumptionSeries(houseId, 'monthly'), { enabled: user.houseId !== null, refreshIntervalMs: 300_000 });
+  // Any change to the design is a request to see it on the house.
+  const setArray = (next: ArrayConfig) => {
+    setArrayState(next);
+    setMode('solar');
+  };
+  const setBatteryEnabled = (value: boolean) => {
+    setBatteryEnabledState(value);
+    setMode('solar');
+  };
+  const setBatteryKwh = (value: number) => {
+    setBatteryKwhState(value);
+    setMode('solar');
+  };
+  const input: SolarAdvisorInput = { ...array, batteryEnabled, batteryKwh };
+  const key = `solar:${houseId}:${array.panelCount.toString()}:${array.panelWattage.toString()}:${array.orientation}:${String(batteryEnabled)}:${batteryKwh.toString()}`;
+  const estimateQuery = useDataQuery(key, (s) => s.estimateSolar(houseId, input), { enabled: user.houseId !== null });
+  // Keep the last result on screen while the next one is computed, so sliders never flash a loader.
+  const lastEstimate = useRef<SolarAdvisorEstimate | null>(null);
+  if (estimateQuery.data !== undefined) lastEstimate.current = estimateQuery.data;
+  const estimate = estimateQuery.data ?? lastEstimate.current;
 
   if (user.houseId === null) return <EmptyState title={t('client.noMeterTitle')} description={t('client.noMeterBody')} />;
 
-  const balance = estimate.data === undefined || (batteryEnabled && baseline.data === undefined) ? null : balanceOf(estimate.data, batteryEnabled ? baseline.data : undefined);
-  const weights = balance === null ? undefined : flowWeights(balance, scene, batteryEnabled);
+  const solarView = mode === 'solar';
+  const battery = batteryEnabled && batteryKwh > 0;
+  const balance = estimate === null ? null : balanceOf(estimate);
+  const weights = balance === null || array.panelCount === 0 ? undefined : flowWeights(balance, scene);
   const activeFlows = weights === undefined ? [] : (Object.keys(weights) as HouseFlow[]).filter((flow) => (weights[flow] ?? 0) > 0);
   const labels = Object.fromEntries(HOUSE_COMPONENTS.map((id) => [id, t(PART_KEYS[id].title)])) as Record<HouseComponent, string>;
   const steps = [t('advisor.step.capacity'), t('advisor.step.battery'), t('advisor.step.results')];
@@ -362,27 +460,42 @@ export function GreenAdvisorPage({ user }: PageProps) {
         <section aria-label={t('advisor.houseRegion')} className="card house-stage self-start overflow-hidden lg:sticky lg:top-20">
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-5">
             <Segmented
-              ariaLabel={t('advisor.sceneLabel')}
-              value={scene}
-              onChange={setScene}
+              ariaLabel={t('advisor.mode.label')}
+              value={mode}
+              onChange={setMode}
               options={[
-                { value: 'midday', label: t('advisor.scene.midday') },
-                { value: 'evening', label: t('advisor.scene.evening') },
+                { value: 'today', label: t('advisor.mode.today') },
+                { value: 'solar', label: t('advisor.mode.solar') },
               ]}
             />
-            <div className="flex items-center gap-1.5">
-              <ToneBadge tone="simulated">{t('advisor.flowsBadge')}</ToneBadge>
-              <IconButton label={paused ? t('advisor.play') : t('advisor.pause')} icon={paused ? Play : Pause} onClick={() => setPaused((value) => !value)} pressed={paused} className="surface-glass" />
-            </div>
+            <ProvenanceBadge provenance={solarView ? 'estimated' : 'measured'} />
           </div>
+          {solarView && (
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-4 pt-2.5 sm:px-5">
+              <Segmented
+                ariaLabel={t('advisor.sceneLabel')}
+                value={scene}
+                onChange={setScene}
+                options={[
+                  { value: 'midday', label: t('advisor.scene.midday') },
+                  { value: 'evening', label: t('advisor.scene.evening') },
+                ]}
+              />
+              <div className="flex items-center gap-1.5">
+                <ToneBadge tone="simulated">{t('advisor.flowsBadge')}</ToneBadge>
+                <IconButton label={paused ? t('advisor.play') : t('advisor.pause')} icon={paused ? Play : Pause} onClick={() => setPaused((value) => !value)} pressed={paused} className="surface-glass" />
+              </div>
+            </div>
+          )}
 
           <div className="px-2 pb-1 pt-2 sm:px-6">
             <IsoHouse
               variant="cutaway"
-              capacityKwp={capacity ?? 0}
-              battery={batteryEnabled && capacity !== null}
-              flows={capacity === null ? undefined : weights}
-              paused={paused}
+              panels={solarView ? array.panelCount : 0}
+              panelWattage={array.panelWattage}
+              batteryKwh={solarView && batteryEnabled ? batteryKwh : 0}
+              flows={solarView ? (weights ?? { gridToHome: 0.6 }) : { gridToHome: 0.6 }}
+              paused={solarView && paused}
               selected={part}
               onSelect={(id) => setPart((current) => (current === id ? null : id))}
               labels={labels}
@@ -392,7 +505,24 @@ export function GreenAdvisorPage({ user }: PageProps) {
 
           <div className="surface-glass relative z-10 mx-3 mb-3 rounded-xl px-4 py-3.5 sm:mx-4 sm:mb-4">
             {part !== null ? (
-              <PartDetail part={part} input={input} balance={balance} />
+              <PartDetail part={part} estimate={solarView ? estimate : null} balance={solarView ? balance : null} />
+            ) : !solarView ? (
+              <div>
+                <p className="text-xs font-medium text-ink-muted">{t('advisor.today.caption')}</p>
+                <div className="mt-2 flex items-center justify-between gap-2 text-[0.8125rem]">
+                  <span className="flex items-center gap-2 text-ink">
+                    <FlowSwatch flow="gridToHome" />
+                    {t('advisor.today.last30')}
+                  </span>
+                  <span className="numeric font-medium text-ink">
+                    {measured.data?.totalKwh === undefined || measured.data.totalKwh === null ? '—' : t('unit.kwhValue', { value: fmt.number(measured.data.totalKwh, 1) })}
+                  </span>
+                </div>
+                <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-subtle">
+                  <Sun aria-hidden="true" className="size-3.5" />
+                  {t('advisor.today.hint')}
+                </p>
+              </div>
             ) : activeFlows.length > 0 && balance !== null ? (
               <div>
                 <p className="text-xs font-medium text-ink-muted">{t(`advisor.sceneCaption.${scene}`)}</p>
@@ -405,7 +535,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
                           <FlowSwatch flow={flow} />
                           {t(FLOW_LABEL[flow])}
                         </span>
-                        <span className="numeric text-ink-muted">{value === null ? '—' : t('advisor.perYear', { value: fmt.number(value, 0) })}</span>
+                        <span className="numeric text-ink-muted">{t('advisor.perYear', { value: fmt.number(value, 0) })}</span>
                       </li>
                     );
                   })}
@@ -418,7 +548,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
             ) : (
               <p className="flex items-center gap-2 text-[0.8125rem] text-ink-muted">
                 <MousePointerClick aria-hidden="true" className="size-4 shrink-0 text-ink-subtle" />
-                {capacity === null ? t('advisor.startHint') : t('advisor.clickParts')}
+                {array.panelCount === 0 ? t('advisor.startHint') : t('advisor.clickParts')}
               </p>
             )}
           </div>
@@ -445,7 +575,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
                     {t('advisor.step.capacityTitle')}
                   </h2>
                   <p className="mb-4 mt-1 text-[0.8125rem] leading-relaxed text-ink-muted">{t('advisor.step.capacityBody')}</p>
-                  <CapacityChoice value={capacity} onChange={setCapacity} large />
+                  <ArrayControls config={array} onChange={setArray} />
                 </div>
               )}
               {step === 1 && (
@@ -462,7 +592,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
                   <h2 id="setup-title" className="mb-4 text-lg font-semibold tracking-[-0.01em] text-ink">
                     {t('advisor.step.resultsTitle')}
                   </h2>
-                  {balance === null ? <LoadingBlock lines={5} /> : <Results balance={balance} battery={batteryEnabled} />}
+                  {balance === null || estimate === null ? <LoadingBlock lines={5} /> : <Results balance={balance} battery={battery} estimate={estimate} />}
                 </div>
               )}
 
@@ -471,7 +601,13 @@ export function GreenAdvisorPage({ user }: PageProps) {
                   {t('advisor.back')}
                 </Button>
                 {step < 2 ? (
-                  <Button variant="primary" disabled={capacity === null} onClick={() => setStep((current) => (current === 0 ? 1 : 2))}>
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      setMode('solar');
+                      setStep((current) => (current === 0 ? 1 : 2));
+                    }}
+                  >
                     {t('advisor.next')}
                     <ArrowRight aria-hidden="true" className="size-4" />
                   </Button>
@@ -503,11 +639,8 @@ export function GreenAdvisorPage({ user }: PageProps) {
                   </Button>
                 </div>
                 <div className="space-y-5">
-                  <div>
-                    <p className="mb-2 text-sm font-medium text-ink">{t('advisor.capacity')}</p>
-                    <CapacityChoice value={capacity} onChange={setCapacity} large={false} />
-                    <p className="mt-2 text-xs text-ink-muted">{t('advisor.capacityHint')}</p>
-                  </div>
+                  <ArrayControls config={array} onChange={setArray} />
+                  <div className="h-px bg-line-subtle" />
                   <BatteryControls enabled={batteryEnabled} size={batteryKwh} onEnabled={setBatteryEnabled} onSize={setBatteryKwh} />
                 </div>
               </section>
@@ -515,7 +648,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
                 <h2 id="results-title" className="sr-only">
                   {t('advisor.step.resultsTitle')}
                 </h2>
-                {balance === null ? <LoadingBlock lines={6} /> : <Results balance={balance} battery={batteryEnabled} />}
+                {balance === null || estimate === null ? <LoadingBlock lines={6} /> : <Results balance={balance} battery={battery} estimate={estimate} />}
               </section>
             </>
           )}
@@ -527,6 +660,9 @@ export function GreenAdvisorPage({ user }: PageProps) {
             <ul className="mt-2 list-disc space-y-1 pl-4 text-xs marker:text-ink-subtle">
               <li>{t('advisor.assumptionYield')}</li>
               <li>{t('advisor.assumptionProfile')}</li>
+              <li>{t('advisor.assumptionOrientation')}</li>
+              <li>{t('advisor.assumptionBattery')}</li>
+              <li>{t('advisor.assumptionWeather')}</li>
               <li>{t('advisor.assumptionEmission')}</li>
               <li>{t('advisor.assumptionNoFinance')}</li>
               <li>{t('advisor.assumptionFlows')}</li>

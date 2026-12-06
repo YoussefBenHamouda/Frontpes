@@ -21,6 +21,9 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 - Motion: `cubic-bezier(0.22,1,0.36,1)`, 160–220ms hover lifts. `prefers-reduced-motion` disables lifts and flow animations.
 - Targets are at least 44px on mobile (`min-h-11`, `touch-target`). Pages must never overflow horizontally.
 
+- Ambient backdrop (`app-ambient` on the AppShell root): three fixed, very soft radial light pools (`--ambient-a/b/c`) over `--canvas`, so pages read as a lit room without extra card chrome.
+- House labels: internal IDs never show. `place()` from `useT()` turns `house_03` into "House 3" / "Maison 3" in titles, breadcrumbs, map labels, search and the drawer; incident narratives are generated with the readable label. Search accepts "House 8", "Maison 8" or `house_08`.
+
 **Typography:** Inter. Eyebrow labels use `text-eyebrow uppercase text-ink-subtle`. Display h1 is `text-[1.75rem] sm:text-display` with `tracking-[-0.03em]`. Card titles are `text-[0.9375rem] font-semibold`.
 
 **App shell** (`src/components/shell/AppShell.tsx`), shared by all roles:
@@ -33,10 +36,10 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 ```
 - Nav item: `min-h-10 px-2.5 xl:px-3 rounded-lg` with an icon and label. The active item is `bg-primary-soft text-primary`.
 - 🔔 NotificationsMenu is Client only. It is a popover listing up to 6 requests that STEG has updated, with an unread dot.
-- Avatar menu (`RoleSwitcher`): three role-coloured orbs (Client, Supervisor, Admin), then "Reset demo data" and "Sign out".
+- Avatar menu (`RoleSwitcher`): 2rem portrait avatars (`RoleAvatar`, size sm) for Client, Supervisor and Admin, then "Reset demo data" and "Sign out".
 - The reset icon button shows in the bar for Supervisor and Admin only.
 - Toasts appear bottom-right on md+ and bottom-centre above the tab bar on mobile, `max-w-sm`.
-- Cramped: at 1440px with FR labels the nav is close to full (the FR report label was shortened to "Mon bilan"). Below about 1280px the nav scrolls horizontally.
+- Width: nav labels show from 1280px (`xl`); below that the nav is icons only. Checked in FR at 1280px for all three roles: no overflow (Client is tightest, about 40px spare before the EN|FR toggle).
 
 ---
 
@@ -44,14 +47,14 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 Role: signed out · Route: any (shown when there is no session)
 
 ```
-lg+ (≥1024):  grid [minmax(30rem,38rem) | 1fr]
-┌──────────── login-panel (38rem max) ────────────┬──────────── login-stage (sticky, 100dvh) ────────────┐
+lg+ (≥1024):  grid [minmax(30rem,38rem) | 1fr], one continuous scene (no divider)
+┌──────────── login-panel (transparent) ──────────┬──────────── login-stage (sticky, 100dvh, transparent) ┐
 │ logo + byline                     EN|FR  ☾      │  3 stacked isometric layers (SVG):                    │
 │                                                 │   01 HOME (house + panels) · Client                   │
 │ H1 "See the grid clearly. Act with confidence." │   02 GRID (nodes + dashed links) · Shift Supervisor   │
 │ subheadline                                     │   03 PLATFORM (blocks) · System Administrator         │
 │ "Choose a demo account" + [Demo data] badge     │  right-side labels; mouse parallax (--px/--py)        │
-│ ┌ role card: orb · name · role · desc · [1] → ┐ │  dotted background, radial glow                       │
+│ ┌ card: avatar · name · role · desc · [1] → ┐ │  dotted background, pointer light spans whole scene  │
 │ ├ role card (Supervisor)              [2] →   ┤ │                                                       │
 │ └ role card (Admin)                   [3] →   ┘ │  caption bottom-left (max ~28rem)                     │
 │ "No password is needed…" note                   │                                                       │
@@ -62,32 +65,35 @@ lg+ (≥1024):  grid [minmax(30rem,38rem) | 1fr]
 ```
 - Panel padding is `1.25rem` on mobile, `2rem 3rem` on sm, and `1.75rem 3.5rem` on lg. On lg screens 900px tall or shorter (the `short:` variant) it becomes `1.25rem` top and bottom.
 - H1 is `text-[2.125rem] sm:text-[2.625rem]` (`short:` 2.25rem) with `leading-[1.06]`. Sections are spaced `mt-8` and `mt-6` (`short:` mt-5 and mt-4).
-- Role card (`login-role`): padding `0.875rem 1rem` (`short:` 0.6875rem vertical), a role orb with a small icon badge, a `login-kbd` key hint (hidden below md) and a `role-go` arrow circle.
+- Scene (lg+): the shell owns the background: a left-to-right reading veil (surface 80% → transparent by 66rem) over the stage gradient and glow, plus a slow aurora drift (`::before`, 34s). The panel and stage are transparent and the stage's pointer light is `position: fixed`, so nothing is cut at the column edge. The shell clips overflow.
+- Role card (`login-role`): frosted (surface 84% + 10px blur) on lg; padding `0.875rem 1rem` (`short:` 0.6875rem vertical); a 3rem `RoleAvatar` portrait (`src/components/shell/RoleAvatar.tsx`: lit head-and-shoulders SVG; Client short hair, Supervisor headset, Admin glasses and longer hair; shirt in the role accent) with a small icon badge, a `login-kbd` key hint (hidden below md) and a `role-go` arrow circle.
 - Interactions:
   - Clicking a card or pressing keys 1–3 signs in.
   - Hover lifts the card and highlights the matching stage layer.
   - The stage parallax follows the mouse.
   - Reduced motion makes everything static.
 - Light: pale stage gradient with a steel-blue glow. Dark: deep navy stage with brighter edge highlights.
-- At 1440×900 the page is exactly 900px tall, with no scroll in EN or FR.
+- At 1440×900 the page is exactly 900px tall, with no scroll in EN or FR, light and dark (re-checked in v3 Phase 1).
+- The STEG account block stays information only (no fields).
 
 ---
 
 ## 2. Client — Home — `src/features/client/ClientHome.tsx`
-Role: Client (Youssef Trabelsi, `house_03`, Ariana) · Route: `#/home`
+Role: Client (Youssef Trabelsi, `house_03` shown as "House 3", Ariana) · Route: `#/home`
 
 ```
-┌ context header ────────────────────────────────────────────────────────────────────────────┐
-│ EYEBROW greeting · date                                                  [◷ N open requests]│
-│ H1 "Welcome back, Youssef"                                                (attention button) │
-│ ⌖ Ariana, Tunisia · ● meter connected · house_03 · [Ariana — Normal] badge                  │
-└─────────────────────────────────────────────────────────────────────────────────────────────┘
-┌ hero card: grid lg:[5fr | 8fr] (stacks on mobile) ──────────────────────────────────────────┐
-│ house-stage button (min-h-64, p-5, r-border)│ "Today so far"  [Measured] [Today|7 days|30 d] │
-│  EYEBROW "Your home"                        │ 10.2 kWh (text-[2rem])                          │
-│  compact IsoHouse SVG (ghost 5 kWp panels)  │ TimelineChart compact, height 232               │
-│  "What could solar do here?" + body   (→)   │ caption · "Explore consumption →"               │
-└─────────────────────────────────────────────┴───────────────────────────────────────────────┘
+┌ home-hero card: grid lg:[5fr | 8fr] (stacks on mobile) ─────────────────────────────────────┐
+│ house-stage p-5 sm:p-6, lg:border-r hairline │ [Ariana — Normal] badge      [✓ attention btn] │
+│ EYEBROW greeting · date                      │ ─ hairline ───────────────────────────────────  │
+│ H1 "Welcome back, Youssef" (text-[2rem])     │ "Today so far"         [Measured] [Today|7d|30d]│
+│ ⌖ Ariana, Tunisia · ● meter connected ·      │ 10.2 kWh (text-[2.5rem])                        │
+│   House 3                                    │ TimelineChart compact, height 248               │
+│ compact IsoHouse, ONE flow: grid → home      │  (hourly = area, 7/30 days = bars)              │
+│   (dashed cable down the gable wall)         │                                                  │
+│   floating chip "⚡ STEG grid → home"         │ caption · "Explore consumption →"               │
+│ note: electricity arrives from the grid      │                                                  │
+│ [☀ What could solar do here? …        (→)]   │                                                  │
+└──────────────────────────────────────────────┴─────────────────────────────────────────────────┘
 ┌ grid lg:[2fr | 1fr], gap-6 ─────────────────────────────────────────────────────────────────┐
 │ EYEBROW "At a glance"                                   │ EYEBROW "Assistance"  [Report a problem]│
 │ KPI strip grid-cols-2 lg:4, gap-px on bg-line (rounded-xl) │ card: 3 latest requests          │
@@ -95,11 +101,12 @@ Role: Client (Youssef Trabelsi, `house_03`, Ariana) · Route: `#/home`
 │  each: label ↗, value text-[1.375rem], footnote delta   │  status badge  →                  │
 └─────────────────────────────────────────────────────────┴───────────────────────────────────┘
 ```
+- The hero merges the old context header and the house/chart card. No solar or battery flows are drawn: `house_03` is not a prosumer, so only grid → home shows (no ghost panels).
+- The solar prompt is its own button (→ Green Advisor); the house art is not clickable.
 - KPI cells are buttons (`px-5 py-4`, hover `bg-surface-hover`) that open Consumption in the matching view.
-- The hero total and the KPI cells read the same series (daily, weekly or monthly) with 1 decimal, so they always match.
-- The house button opens the Green Advisor. Request rows open `#/assistance/REQ-…`.
-- Delta colours are amber for more use and green for less, always with a sign and text.
-- Cramped: on md, long FR delta footnotes wrap to 2 lines and request titles truncate.
+- The hero total and the KPI cells read the same series (daily, weekly or monthly) with 1 decimal, so they always match. Small totals (just after midnight) get 2-decimal axis ticks. In the hourly view the line stops at the last complete hour; the hour still being measured is an open dashed marker ("so far" in the tooltip), so a few minutes of data never reads as a drop to zero.
+- Request rows open `#/assistance/REQ-…`.
+- Phones: the attention button is 44px tall (`max-md:min-h-11`).
 
 ---
 
@@ -112,15 +119,20 @@ Role: Client · Route: `#/consumption/{daily|weekly|monthly}`
 ├ TIMELINE MODE ────────────────────────────────────────────────────────────────────────────┤
 │ card header: ◩ title + [Measured]                               [Daily|Weekly|Monthly]     │
 │ legend row: Energy used · Previous period (dashed) · Peak ● · Unusual ◌      [Reset zoom]  │
-│ TimelineChart height 320: area + gradient, peak dots, dashed unusual dots,                 │
+│ TimelineChart height 320: Daily = area + peak/unusual dots; Weekly/Monthly = one bar per   │
+│   day on a zero-based scale (peak bar amber, today's running total faint + dashed outline), │
 │   drag-to-zoom (ReferenceArea), Brush h-26 when there are >8 points                         │
 │ footer grid [1fr | 1fr]: "Compare with previous period" Switch | zoom hint                 │
 ├ card "Unusual variations": chips (date · kWh · higher/lower than usual) → zoom to point     ┤
 │ honesty alert: whole-house only, no appliance breakdown                                     │
 ├ CALENDAR MODE ────────────────────────────────────────────────────────────────────────────┤
 │ card grid lg:[3fr | 1fr], p-5 gap-6                                                        │
-│  DayCalendar: Mon→Sun table, 30 cells h-14 (date + kWh) │ aside: selected day detail       │
-│  heat levels 0–4, hatched = not yet measured, amber inset = peak, dashed = unusual          │
+│  DayCalendar: Mon→Sun table, 30 cells h-16: date · kWh (1 decimal) · 3px bar │ aside:       │
+│  heat levels 0–4 spread over COMPLETE days only (min→max); bar = kWh / highest day          │
+│  today = "so far" cell (dashed outline, no fill); hatched = not yet measured;               │
+│  amber inset = peak, dashed border = unusual                                                │
+│  aside (selected day): date · kWh · vs 30-day average · two scaled bars                     │
+│   (This day vs 30-day average, same scale) · [Measured]                                     │
 │ HeatLegend · HourStrip: 24 cells h-11 (12 cols on mobile, 24 on sm+), 00/06/12/18/23 axis    │
 └───────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -128,7 +140,7 @@ Role: Client · Route: `#/consumption/{daily|weekly|monthly}`
 - "Unusual" means more than 1.5σ from the mean, counting complete buckets only. Today's partial bucket is never flagged.
 - The tooltip shows the date or hour, kWh, the previous value, peak or unusual, and provenance.
 - There is an accessible data table under every chart.
-- Cramped: the calendar table has `min-w-[22rem]` and scrolls horizontally inside its card on very narrow phones.
+- Phones (<640px): the calendar is a fixed 7-column table (spacing 4px, cell padding 6px) so the whole week, Sunday included, fits at 390px with no scroll. Cells show the day number only (full date in the label and the aside); today's cell shows "so far" / "en cours" in place of its bar, wrapping to two lines when needed (cells are `min-h-16` on phones, fixed `h-16` from sm).
 
 ---
 
@@ -139,30 +151,40 @@ Role: Client · Route: `#/advisor`
 ┌ header: EYEBROW · H1 "What could solar do for your home?" · lead      [🎓 Educational estimate] ┐
 ├ grid lg:[7fr | 5fr], gap-6 ───────────────────────────────────────────────────────────────────┤
 │ LEFT card house-stage (lg:sticky top-20)          │ RIGHT                                         │
-│ [Midday|Evening]          [Simulated flows] [⏸]  │ ┌ guided setup card ─────────────────────────┐ │
-│                                                   │ │ 3-step progress bars: 1 Solar size · 2     │ │
-│  Cutaway IsoHouse SVG (viewBox 520×352):          │ │ Battery · 3 Results                         │ │
-│   roof with N panels (kWp×1000/400), open tech    │ │ step 1: 3 capacity cards grid-cols-3,       │ │
-│   room (inverter, meter, battery or dashed slot), │ │  min-h-28 (kWp, panel count, roof area)     │ │
-│   grid pole + cable, tree, ground plate           │ │ step 2: battery Switch + 5–15 kWh slider    │ │
-│   hotspots: roof · inverter · battery · house ·   │ │ step 3: results list (all Estimated)        │ │
-│   grid (focusable <g role=button>)                │ │  production (big), split bar direct/battery/│ │
-│   animated dashed flows: solar→home, →battery,    │ │  grid + legend, demand, self-consumption,   │ │
-│   →grid, battery→home, grid→home (width = share)  │ │  battery contribution, export, coverage %,  │ │
-│                                                   │ │  CO₂ avoided           [← Back] [Explore ✓] │ │
-│ glass info panel (bottom): flow legend with       │ └─────────────────────────────────────────────┘ │
-│  kWh/yr, or the selected part's title/body/figure │ card "Understand the basics": 5 <details> rows │
-│                                                   │ assumptions alert (5 bullets)                  │
+│ [Your home today|With solar] [Measured|Estimated]│ ┌ guided setup card ─────────────────────────┐ │
+│ (solar only) [Midday|Evening] [Simulated flows][⏸]│ │ 3-step progress bars: 1 Solar array ·      │ │
+│                                                   │ │ 2 Battery · 3 Results                       │ │
+│  Cutaway IsoHouse SVG (viewBox 520×352):          │ │ step 1 (ArrayControls):                     │ │
+│   roof with exactly N panels (0–24, rows of 6,    │ │  "Solar panels"            [14 panels]      │ │
+│   panel length follows wattage; only newly added  │ │  [−] ───────●──────── [+]   0 … 24          │ │
+│   panels animate in), open tech room (inverter,   │ │  Quick start: (6) (12) (18) chips           │ │
+│   meter, battery stack of 5 kWh modules 2×3, last │ │  ☀ 6.3 kWp · about 29 m² of roof            │ │
+│   module part-filled, or dashed slot), grid pole, │ │  Panel rating [400 W|450 W|550 W]           │ │
+│   tree, ground plate                              │ │  Roof orientation [South|SE / SW|East/West] │ │
+│   hotspots: roof · inverter · battery · house ·   │ │  + orientation hint                         │ │
+│   grid (focusable <g role=button>)                │ │ step 2 (BatteryControls): Switch +          │ │
+│   animated dashed flows: solar→home, →battery,    │ │  [−] slider 0–30 kWh, 1 kWh steps [+]       │ │
+│   →grid, battery→home, grid→home (width = share)  │ │ step 3: results list (all Estimated)        │ │
+│                                                   │ │  production (big), split bar, Your system,  │ │
+│ glass info panel (bottom): flow legend with       │ │  demand, self-consumption, battery, export, │ │
+│  kWh/yr, or the selected part's title/body/figure │ │  coverage %, evening use covered %, CO₂     │ │
+│                                                   │ │                        [← Back] [Explore ✓] │ │
+│                                                   │ └─────────────────────────────────────────────┘ │
+│                                                   │ card "Understand the basics": 5 <details> rows │
+│                                                   │ assumptions alert (8 bullets)                  │
 └───────────────────────────────────────────────────┴───────────────────────────────────────────────┘
 ```
-- After step 3, "Explore freely" swaps the guide for a configuration panel (segmented kWp, battery Switch and slider, Restart guide).
+- House view switch: "Your home today" (default) shows the house with no panels and only the grid → home flow, with the measured 30-day total in the glass panel and a [Measured] badge. "With solar" shows the simulated installation, its flows and an [Estimated] badge. Any array or battery change switches to "With solar". Part details show estimate figures only in the solar view.
+- Live sync: every slider, stepper, preset, wattage or orientation change re-runs the estimate (previous result stays on screen while it loads), and the roof panels, battery modules and flow widths update immediately. The Evening scene shows battery → home and grid → home.
+- After step 3, "Explore freely" swaps the guide for a configuration panel with the same ArrayControls and BatteryControls plus Restart guide.
+- Assumptions bullets: yield, hourly profile, orientation factor, battery (90 % usable, ~90 % round trip), weather pattern (short dull spell; very large systems can read fully self-sufficient), CO₂ factor, no finance, flows illustrative.
 - Interactions:
   - Clicking a hotspot or pressing Enter shows the part detail in the glass panel.
   - The scene toggle changes which flows are visible.
   - Pause stops the flow animation, and reduced motion pauses it by default.
 - Shows no costs, tariffs or payback. The mint colour appears only in the prosumer badge.
 - Light: pale sky gradient with slate roof `--house-roof`. Dark: navy stage with lit windows.
-- Cramped: below lg the house stacks above the setup. The glass panel's two legend columns wrap on narrow phones.
+- Cramped: below lg the house stacks above the setup. Preset chips wrap to two lines on a 390px phone; step labels fit (FR step 1 is "Panneaux"). No horizontal overflow.
 
 ---
 
@@ -175,8 +197,8 @@ Role: Client · Route: `#/assistance` (new request) and `#/assistance/REQ-xxxx` 
 │ LEFT card "My requests" (lg:sticky top-24) │ RIGHT (shown first on mobile)              │
 │ header: title · "1 open · 2 total"         │ A) NEW REQUEST card                          │
 │ list max-h-[36rem] overflow-y-auto p-2:    │   EYEBROW "New request" · title · lead       │
-│  row: glyph size-9 · category · 1-line     │   category tiles grid-cols-2 sm:3, min-h-20  │
-│  description · status badge · REQ · date   │    (radio group, icon + label)               │
+│  row: glyph size-9 · category · 1-line     │   category tiles grid-cols-2 sm:3, min-h-14  │
+│  description · status badge · REQ · date   │    (radio: 2rem icon chip + label in a row)  │
 │  • dot = STEG left a note                  │   safety alert (only for Safety hazard)      │
 │  selected = primary-soft bg + border       │   urgency Segmented (Can wait|Normal|Urgent) │
 │                                            │   Description TextArea rows=5 (0/1000)       │
@@ -215,13 +237,15 @@ grid lg:[11.5rem | 1fr], gap-8
 │ 01 Overview  (active)  ││ 01 OVERVIEW card grid sm:[1.4fr|1fr|1fr] with hairline dividers  │
 │ 02 Consumption evol.   ││    total 344 kWh (text-[3.25rem]) + change badge + previous value │
 │ 03 Understanding pat.  ││    daily average · evening share                                  │
-│ 04 Energy tips         ││ 02 EVOLUTION card: 6-month area chart h-64 (report month ringed), │
+│ 04 Energy tips         ││ 02 EVOLUTION card: 6-month bar chart h-64 (report month solid,  │
+│    other months faint), zero-based                               │
 │ 05 Next month          ││    dl 3 cols: highest · lowest · six-month average                │
 │ (mobile: horizontal    ││ 03 PATTERNS grid md:2: busiest day card · evening window card     │
 │  scroll chips)         ││    (amber/grey split bar h-3), full-width neighbours card          │
 │                        ││    (two bars, [Estimated])                                         │
 │                        ││ 04 TIPS: list of cards [illustration 4.5rem | text]:              │
-│                        ││    "Tip n of N" · title · body · 2 boxes: WHY IT MATTERS | TRY THIS│
+│                        ││    "Tip n of N" · title · body · 2 ruled notes (no fill):          │
+│                        ││    WHY IT MATTERS (grey left rule) | TRY THIS (primary left rule) │
 │                        ││ 05 NEXT MONTH grid md:2: suggested objective (−5%, kWh/day) ·     │
 │                        ││    action plan (3 numbered actions) [Follow my daily use] [Solar] │
 │                        ││ honesty alert                                                      │
@@ -236,44 +260,61 @@ grid lg:[11.5rem | 1fr], gap-8
 ## 7. Shift Supervisor (visual harmonization only; layout unchanged)
 Role: Shift Supervisor (Amine Ben Salem) · Nav: Grid Map · Capacity · Incidents · Test & Simulation
 
-### 7.1 Grid Map — `src/features/supervisor/grid/GridPage.tsx` (+ GraphCanvas, GridPanels, HouseDrawer, NodeHoverCard, GridSearch)
+### 7.1 Grid Map — `src/features/supervisor/grid/GridPage.tsx` + `src/features/supervisor/map/TunisiaGridMap.tsx` (+ mapGeo, mapTheme, GridPanels, HouseDrawer, NodeHoverCard, GridSearch)
 Route: `#/grid/{nodeId?}`
 ```
 ┌ PageHeader: H1 "Grid map" + description                         [🔍 search, combobox] ┐
-├ GridStatsBar card: grid 2 / sm:3 / lg:5 cols — homes · load now (kW · %) · solar now ·    ┤
-│   exporting · open incidents                                                   [Measured]│
+├ GridStatsBar card: homes · load now (kW · %) · solar now · exporting · open incidents     ┤
 ├ grid lg:[1fr | 17rem], gap-4 ────────────────────────────────────────────────────────────┤
-│ card: breadcrumbs (Tunisia › Ariana › …) [Map|List] │ card "Node states" legend:        │
-│  GraphCanvas SVG, radial layout (stacked on mobile): │  6 rows: icon disc · label · hint │
-│   centre node + children rings (state donut arcs,    │  · count (numeric)                │
-│   icon, name, home count); pan/zoom                  │                                   │
-│   HUD top-right (surface-glass): + − ⤢               │                                   │
-│   NodeHoverCard (surface-glass, w-64) on hover       │                                   │
-│  help text (desktop: click/drag/scroll; mobile: tap) │                                   │
-└──────────────────────────────────────────────────────┴───────────────────────────────────┘
+│ card p-0, edge-to-edge WebGL map (MapLibre), h clamp(26rem, 68vh, 44rem) │ "Node states"│
+│ ┌ glass HUD tl: breadcrumb Tunisia › Ariana › Ennasr ┐  ┌ glass tr: [Map|List] ┐ │ legend  │
+│ │                                                    │  │ glass column: + − ▢/3D ⌂│ │ (6 rows)│
+│ │  tilted 3D map, pitch 48–60, sky + fog, OpenFreeMap basemap (positron / dark)   │         │
+│ │  (offline → our governorate outlines on the theme background)                    │         │
+│ │  NATIONAL (zoom < 8.5): 24 real governorates (geoBoundaries) extruded;           │         │
+│ │    Ariana/Tunis/Sousse tall in state colour + glow outline + hover lift,        │         │
+│ │    glass pills (state icon · name · state) offset towards the sea; other 21     │         │
+│ │    low and muted, name label only, hover tooltip "Not monitored", no numbers;   │         │
+│ │    animated energy corridors between the 3 substations, pulsing beacons on      │         │
+│ │    alerting substations                                                          │         │
+│ │  GOVERNORATE (8.5–13.5): extrusions fade flat; neighbourhood hubs (state circles,│         │
+│ │    halo, glass pill above), substation ring, animated luminous feeders           │         │
+│ │  STREET (≥ 13.5): extruded homes (8 per hub, two rows), rooftop solar slabs on   │         │
+│ │    prosumers, dashed animated service drops, pulsing beacons on alert homes,     │         │
+│ │    state-icon pin above every home (button → HouseDrawer); selected home glows   │         │
+│ └ glass HUD bl: National — Governorate — Street (active in primary) + honesty note ┘  attribution chip br │
+│ help line under the map (wheel/pinch, click to go closer, Esc goes up)              │         │
+│ LIST view: card with breadcrumb title + [Map|List]; GridListView table               │         │
+└──────────────────────────────────────────────────────────────────────────────────────┴─────────┘
 HouseDrawer: right slide-over (Drawer): state badge, meter ID, last reading time, active power, voltage, export now,
   today's energy, imported reading, honesty note; linked incident → [Open incident] (primary, full width)
 ```
-- Clicking a node drills down. Clicking a house opens the drawer. The list view is a table of nodes.
+- Semantic zoom runs both ways: wheel/pinch or clicks (pills, hubs, homes) move between levels, and the breadcrumb follows the camera. Breadcrumb, search and the ⌂ button fly the camera.
+- NodeHoverCard follows the pointer on governorates, hubs and homes (desktop). Dim governorates show a small "Not monitored" tooltip.
+- Honesty: neighbourhood positions are approximate; substations, feeders and home lots are an illustrative layout (stated in the HUD). Governorate geometry © OpenStreetMap contributors · geoBoundaries.
+- Colours: read at runtime from `--st-*` and `--map-*` tokens (mapTheme.ts). The theme switch reloads the basemap. Reduced motion: no flowing lines or pulses, camera jumps.
+- Phones: country framed left of centre; pills drop the state text and keep their 32px look but get a 44px hit area (`::before`, 6px above and below); controls 44px; the attribution sits above the level HUD.
 - The search popover is a `card` listbox (`max-h-80`).
-- Cramped: the legend hints truncate ("Urgent, confirmed by a sup…").
 
 ### 7.2 Capacity — `src/features/supervisor/CapacityPage.tsx`
 Route: `#/capacity`
 ```
-┌ PageHeader + card with [scope Select] and [24h|7d|30d|1y|10y] Segmented ┐
-├ KPI grid 1 / sm:2 / lg:4: peak load · average load · green peak · max exporting ┤
-├ card "Global capacity & green energy": chart h-80, 100% limit line,     ┤
-│  load vs solar areas, provenance badge; legend row h-10                 │
-└──────────────────────────────────────────────────────────────────────────┘
+┌ PageHeader (H1 + description)                                                          ┐
+├ toolbar (no card): [Area Select lg:w-80]                       [24h|7d|30d|1y|10y]      ┤
+├ summary strip: one rounded-xl, gap-px dividers, lg cols [1.4fr|1fr|1fr|1fr]:            ┤
+│   PEAK LOAD (lead, text-[2.25rem], time below) · average load · peak solar · max exporting│
+├ card "Load and green energy" + [Measured]/[Simulated]: pill toggles (rounded-full) for  ┤
+│  4 series + capacity-limit legend; chart h-80, left % axis in 25% steps (0–125%),       │
+│  right kW axis same tick count, 100% limit line                                         │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### 7.3 Incidents queue — `src/features/supervisor/IncidentsPage.tsx`
 Route: `#/incidents`
 ```
 ┌ PageHeader "Incidents & client requests"                                                ┐
-├ 4 count tiles grid-cols-2 lg:4: awaiting decision · active · critical & active · open    ┤
-│   client requests (big tone-coloured numbers)                                            │
+├ count strip grid-cols-2 lg:4, gap-px on bg-line (rounded-xl): awaiting decision · active ┤
+│   · critical & active · open client requests (label above, 1.75rem tone-coloured number) │
 ├ card p-0: [Active|Awaiting|Closed|All]  priority chips (Low/Med/High/Critical)   [search] ┤
 │   [All sources ▾]; info alert "priorities set by AI"                                     │
 │   list rows (divide-y hairline): priority · status · source · request-status badges;     │
@@ -293,9 +334,10 @@ Route: `#/incidents/INC-xxxx`
 │  [auto|1fr]: confidence gauge 78% · summary   │ card "Supervisor decision": 3 action tiles │
 │  "Why the AI flagged this": 3 factors with    │  h-12+ (Approve · Dispatch inspection ·    │
 │   influence bars                              │  Reject/Override); comment TextArea, flag  │
-│  AI recommendation box                        │  Switch, [Cancel] [Confirm]                │
-│ card "Similar past cases" grid sm:3 (mini     │ card "Client request" (when linked):       │
-│  cards with % similar)                        │  category · REQ · client urgency · quote;  │
+│  AI recommendation: left rule (border-l-2     │  Switch, [Cancel] [Confirm]                │
+│  primary, no fill)                            │                                            │
+│ card "Similar past cases" md:3 columns split  │ card "Client request" (when linked):       │
+│  by hairlines (no inner boxes), % similar     │  category · REQ · client urgency · quote;  │
 │ card "Decision history" (timeline)            │  note TextArea; [Dispatch] [Resolve]       │
 │                                               │ card "Decision history"                    │
 └───────────────────────────────────────────────┴────────────────────────────────────────────┘
@@ -338,7 +380,7 @@ Route: `#/monitoring`
 ```
 ┌ PageHeader                                    ● live · refreshes every N s (ping dot) ┐
 ├ status alert: all operational / N degraded                                            ┤
-├ 5 service cards grid 1 / sm:2 / xl:3, gap-4 (tone left border):                       ┤
+├ 5 service cards grid 1 / sm:2 / xl:3, gap-4 (plain hairline cards):                   ┤
 │   icon tile size-10 · service name · role · Health badge                              │
 │   dl grid-cols-2: p95 latency · uptime                                                 │
 └────────────────────────────────────────────────────────────────────────────────────────┘

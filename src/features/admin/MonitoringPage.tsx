@@ -49,7 +49,7 @@ export function MonitoringPage(_props: PageProps) {
                 {services.map((service) => {
                   const Icon = SERVICE_ICON[service.serviceId];
                   return (
-                    <li key={service.serviceId} data-tone={HEALTH_SPEC[service.status].tone} className="card tone-border flex flex-col gap-4 border-l-4 p-4">
+                    <li key={service.serviceId} data-tone={HEALTH_SPEC[service.status].tone} className="card flex flex-col gap-4 p-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">

@@ -11,6 +11,8 @@ const VENDOR_CHUNKS: readonly (readonly [chunk: string, packages: readonly strin
   ['charts-utils', ['lodash', 'decimal.js-light', 'eventemitter3', 'tiny-invariant', 'clsx', 'fast-equals', 'react-is', 'prop-types', 'dom-helpers', 'react-transition-group']],
   ['icons', ['lucide-react']],
   ['state', ['zustand']],
+  // WebGL map engine: only the Grid Map page loads it.
+  ['maplibre', ['maplibre-gl']],
 ];
 
 function chunkFor(id: string): string | undefined {
@@ -39,6 +41,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: true,
+    // maplibre-gl ships as one prebuilt ~1 MB bundle; it loads only with the Grid Map page.
+    chunkSizeWarningLimit: 1100,
     rollupOptions: {
       output: {
         manualChunks: chunkFor,

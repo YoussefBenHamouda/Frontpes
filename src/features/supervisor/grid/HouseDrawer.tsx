@@ -24,7 +24,7 @@ function Row({ label, value }: { readonly label: string; readonly value: string 
 }
 
 export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: HouseDrawerProps) {
-  const { t, fmt } = useT();
+  const { t, fmt, place } = useT();
   const node = houseId === null ? undefined : snapshot.nodes[houseId];
   const house: HouseNode | undefined = node?.level === 'house' ? node : undefined;
   const datasets = useDataQuery('imported-datasets', (s) => s.listImportedDatasets(), { enabled: house !== undefined });
@@ -46,7 +46,7 @@ export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: Hous
     <Drawer
       open={house !== undefined}
       onClose={onClose}
-      title={house?.name ?? ''}
+      title={house === undefined ? '' : place(house.name)}
       subtitle={[neighborhood?.name, region?.name].filter((part): part is string => part !== undefined).join(', ')}
       footer={
         house?.activeIncidentId !== null && house?.activeIncidentId !== undefined ? (

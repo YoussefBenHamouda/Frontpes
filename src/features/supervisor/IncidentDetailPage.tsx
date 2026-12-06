@@ -51,7 +51,7 @@ function AiAssessmentCard({ incident }: { readonly incident: Incident }) {
         ))}
       </ol>
 
-      <div className="mt-6 rounded-xl border border-line bg-surface-muted p-4">
+      <div className="mt-6 border-l-2 border-primary pl-4">
         <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
           <Lightbulb aria-hidden="true" className="size-4 text-ink-muted" />
           {t('incident.aiRecommendation')}
@@ -67,9 +67,9 @@ function SimilarCases({ incident }: { readonly incident: Incident }) {
   const { t, loc, fmt } = useT();
   return (
     <Card title={t('incident.similarCases')} description={t('incident.similarCasesHint')} actions={<ProvenanceBadge provenance="ai_generated" />}>
-      <ul className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <ul className="grid grid-cols-1 divide-y divide-line-subtle md:grid-cols-3 md:divide-x md:divide-y-0">
         {incident.similarCases.map((item) => (
-          <li key={item.id} className="rounded-xl border border-line p-3.5">
+          <li key={item.id} className="py-3.5 first:pt-0 last:pb-0 md:px-4 md:py-0 md:first:pl-0 md:last:pr-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-muted">{item.id}</span>
               <span data-tone="ai_generated" className="tone-badge">
@@ -130,7 +130,7 @@ function DecisionHistory({ incident }: { readonly incident: Incident }) {
 }
 
 export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & { readonly incidentId: string }) {
-  const { t, loc, fmt } = useT();
+  const { t, loc, fmt, place } = useT();
   const incident = useDataQuery(`incident:${incidentId}`, (s) => s.getIncident(incidentId));
   const requestId = incident.data?.linkedRequestId ?? null;
   const requests = useDataQuery('requests:all', (s) => s.listClientRequests({}), { enabled: requestId !== null });
@@ -157,6 +157,7 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
                   <MapPin aria-hidden="true" className="size-4" />
                   {[data.location.nodeName, data.location.neighborhoodName, data.location.regionName]
                     .filter((part, index, all): part is string => part !== null && all.indexOf(part) === index)
+                    .map(place)
                     .join(', ')}
                 </span>
                 <span>{t('incident.detectedAt', { time: fmt.dateTime(data.detectedAt) })}</span>

@@ -54,11 +54,20 @@ export function HeatLegend() {
   );
 }
 
+/** Leading day number of a localized "7 Nov" / "7 nov." label. */
+function dayNumber(label: string): string {
+  return /\d+/.exec(label)?.[0] ?? label;
+}
+
 export function DayCalendar({ series, selected, onSelect }: { readonly series: ConsumptionSeries; readonly selected: string | null; readonly onSelect: (start: string) => void }) {
   const { t, fmt } = useT();
-  const { min, max } = bounds(series.points);
   const now = Date.now();
-  const stats = seriesStats(completePoints(series.points, series.bucket, now));
+  const complete = completePoints(series.points, series.bucket, now);
+  // Colour steps span complete days only, so a partly measured today cannot flatten the scale.
+  const { min, max } = bounds(complete);
+  // Bars share one absolute scale (0 → highest day), so lengths compare directly.
+  const barMax = bounds(series.points).max;
+  const stats = seriesStats(complete);
   const weeks = useMemo(() => {
     const first = series.points[0];
     const lead = first === undefined ? 0 : weekdayIndex(first.start);
@@ -74,7 +83,7 @@ export function DayCalendar({ series, selected, onSelect }: { readonly series: C
 
   return (
     <div className="overflow-x-auto scrollbar-none">
-      <table className="w-full min-w-[22rem] border-separate border-spacing-1.5" aria-label={t('heatmap.calendarLabel')}>
+      <table className="w-full table-fixed border-separate border-spacing-1 sm:border-spacing-1.5" aria-label={t('heatmap.calendarLabel')}>
         <thead>
           <tr>
             {weekdayNames.map((name) => (
@@ -90,9 +99,11 @@ export function DayCalendar({ series, selected, onSelect }: { readonly series: C
               {Array.from({ length: 7 }, (_, column) => {
                 const point = week[column] ?? null;
                 if (point === null) return <td key={column} />;
-                const level = levelOf(point.kwh, min, max);
-                const variation = point.isPeak || isIncomplete(point, series.bucket, now) ? null : variationOf(point.kwh, stats);
-                const label = `${fmt.date(point.start)} · ${point.kwh === null ? t('common.notYetMeasured') : t('unit.kwhValue', { value: fmt.number(point.kwh, 1) })}${point.isPeak ? ` · ${t('consumption.peakMarker')}` : ''}${variation !== null ? ` · ${t(`timeline.variation.${variation}`)}` : ''}`;
+                const partial = point.kwh !== null && isIncomplete(point, series.bucket, now);
+                const level = partial ? 'partial' : levelOf(point.kwh, min, max);
+                const variation = point.isPeak || partial ? null : variationOf(point.kwh, stats);
+                const share = point.kwh === null || barMax <= 0 ? 0 : Math.max(0.04, point.kwh / barMax);
+                const label = `${fmt.date(point.start)} · ${point.kwh === null ? t('common.notYetMeasured') : t('unit.kwhValue', { value: fmt.number(point.kwh, 1) })}${partial ? ` · ${t('heatmap.soFar')}` : ''}${point.isPeak ? ` · ${t('consumption.peakMarker')}` : ''}${variation !== null ? ` · ${t(`timeline.variation.${variation}`)}` : ''}`;
                 return (
                   <td key={column} className="p-0">
                     <button
@@ -102,10 +113,22 @@ export function DayCalendar({ series, selected, onSelect }: { readonly series: C
                       title={label}
                       aria-pressed={selected === point.start}
                       data-level={level ?? 'none'}
-                      className={cn('heat-cell group flex h-14 w-full flex-col justify-between p-2 text-left focus-ring', point.isPeak && 'is-peak', variation !== null && 'is-unusual', selected === point.start && 'is-selected')}
+                      className={cn('heat-cell group flex min-h-16 w-full flex-col justify-between gap-0.5 px-1.5 pb-1.5 pt-2 text-left focus-ring sm:h-16 sm:gap-0 sm:px-2', point.isPeak && 'is-peak', variation !== null && 'is-unusual', selected === point.start && 'is-selected')}
                     >
-                      <span className="numeric text-[0.6875rem] font-medium">{fmt.dayMonth(point.start)}</span>
-                      <span className="numeric text-xs font-semibold">{point.kwh === null ? '—' : fmt.number(point.kwh, 1)}</span>
+                      {/* Phones show the day number only; the full date is in the label and the side panel. */}
+                      <span className="flex items-baseline justify-between gap-1">
+                        <span className="numeric whitespace-nowrap text-[0.6875rem] font-medium opacity-80">
+                          <span className="sm:hidden">{dayNumber(fmt.dayMonth(point.start))}</span>
+                          <span className="max-sm:hidden">{fmt.dayMonth(point.start)}</span>
+                        </span>
+                        {partial && <span className="whitespace-nowrap text-[0.625rem] font-medium max-sm:hidden">{t('heatmap.soFar')}</span>}
+                      </span>
+                      <span className="numeric text-[0.8125rem] font-semibold">{point.kwh === null ? '—' : fmt.number(point.kwh, 1, 1)}</span>
+                      {/* On phones today's cell trades its bar for the "so far" note. */}
+                      {partial && <span className="text-[0.625rem] font-medium leading-tight sm:hidden">{t('heatmap.soFar')}</span>}
+                      <span aria-hidden="true" className={cn('heat-bar', partial && 'max-sm:hidden')}>
+                        <span style={{ width: `${(share * 100).toFixed(1)}%` }} />
+                      </span>
                     </button>
                   </td>
                 );

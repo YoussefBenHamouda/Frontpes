@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { FlaskConical, Gauge, Leaf, Sun } from 'lucide-react';
+import { FlaskConical, Gauge, Leaf, Sun, type LucideIcon } from 'lucide-react';
 import type { CapacityPoint, CapacityRange, CapacitySeries, CapacitySeriesKey, GridSnapshot, NodeId, Provenance } from '@/types';
 import { CAPACITY_RANGES, CAPACITY_SERIES_KEYS } from '@/types';
 import type { PageProps } from '@/App';
@@ -19,7 +19,7 @@ import { useDataQuery } from '@/hooks/useDataQuery';
 import { useT } from '@/i18n/useT';
 import { cn } from '@/lib/cn';
 import { ProvenanceBadge } from '@/components/ui/Badges';
-import { Card, KpiTile, PageHeader } from '@/components/ui/Card';
+import { Card, PageHeader } from '@/components/ui/Card';
 import { InlineAlert, QueryBoundary } from '@/components/ui/Feedback';
 import { Field, Segmented, Select } from '@/components/ui/Form';
 import {
@@ -177,12 +177,14 @@ function CapacityChart({ series, visible }: { readonly series: CapacitySeries; r
               tickLine={false}
               axisLine={false}
               width={52}
-              domain={[0, Math.ceil(maxLoad / 10) * 10]}
+              domain={[0, Math.ceil(maxLoad / 25) * 25]}
+              ticks={Array.from({ length: Math.ceil(maxLoad / 25) + 1 }, (_, index) => index * 25)}
               tickFormatter={(value: number) => fmt.percent(value, 0)}
             />
             <YAxis
               yAxisId="kw"
               orientation="right"
+              tickCount={Math.ceil(maxLoad / 25) + 1}
               tick={AXIS_TICK}
               tickLine={false}
               axisLine={false}
@@ -230,6 +232,28 @@ function CapacityChart({ series, visible }: { readonly series: CapacitySeries; r
   );
 }
 
+/** One cell of the summary strip; the lead cell (peak load) is set larger. */
+function SummaryCell({ label, icon: Icon, value, unit, hint, lead = false }: { readonly label: string; readonly icon?: LucideIcon; readonly value: string | null; readonly unit?: string; readonly hint?: string; readonly lead?: boolean }) {
+  const { t } = useT();
+  return (
+    <div className="min-w-0 bg-surface px-5 py-4">
+      <p className="flex items-center gap-1.5 text-[0.8125rem] font-medium text-ink-muted">
+        {Icon !== undefined && <Icon aria-hidden="true" className="size-3.5 text-ink-subtle" />}
+        {label}
+      </p>
+      {value === null ? (
+        <p className="mt-1.5 text-sm text-ink-subtle">{t('common.noData')}</p>
+      ) : (
+        <p className="mt-1 flex items-baseline gap-1">
+          <span className={cn('numeric font-semibold tracking-[-0.03em] text-ink', lead ? 'text-[2.25rem] leading-10' : 'text-[1.5rem] leading-8')}>{value}</span>
+          {unit !== undefined && <span className="text-xs font-medium text-ink-subtle">{unit}</span>}
+        </p>
+      )}
+      {hint !== undefined && <p className="numeric mt-1 text-xs text-ink-subtle">{hint}</p>}
+    </div>
+  );
+}
+
 export function CapacityPage(_props: PageProps) {
   const { t, fmt } = useT();
   const [scope, setScope] = useState<NodeId>('tn');
@@ -264,46 +288,39 @@ export function CapacityPage(_props: PageProps) {
     <div className="space-y-5">
       <PageHeader title={t('capacity.title')} description={t('capacity.description')} />
 
-      <Card>
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <Field label={t('capacity.scope')} className="lg:w-80">
-            {({ id }) => (
-              <Select
-                id={id}
-                value={scope}
-                onChange={setScope}
-                options={options.map((option) => ({
-                  value: option.value,
-                  label: option.level === 'country' ? t('grid.countryName') : option.label,
-                }))}
-              />
-            )}
-          </Field>
-          <div>
-            <p className="mb-1.5 text-sm font-medium text-ink">{t('capacity.range')}</p>
-            <Segmented ariaLabel={t('capacity.range')} value={range} onChange={setRange} options={CAPACITY_RANGES.map((value) => ({ value, label: t(`capacity.rangeLabel.${value}`) }))} />
-          </div>
+      {/* Toolbar: scope and range sit on the page, not in their own card. */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <Field label={t('capacity.scope')} className="lg:w-80">
+          {({ id }) => (
+            <Select
+              id={id}
+              value={scope}
+              onChange={setScope}
+              options={options.map((option) => ({
+                value: option.value,
+                label: option.level === 'country' ? t('grid.countryName') : option.label,
+              }))}
+            />
+          )}
+        </Field>
+        <div>
+          <p className="mb-1.5 text-sm font-medium text-ink">{t('capacity.range')}</p>
+          <Segmented ariaLabel={t('capacity.range')} value={range} onChange={setRange} options={CAPACITY_RANGES.map((value) => ({ value, label: t(`capacity.rangeLabel.${value}`) }))} />
         </div>
-      </Card>
+      </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiTile
+      <section aria-label={t('capacity.chartTitle')} className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
+        <SummaryCell
+          lead
           label={t('capacity.peakLoad')}
           icon={Gauge}
           value={summary.peak === null ? null : fmt.percent(summary.peak.gridLoadPct, 0)}
-          emptyLabel={t('common.noData')}
           hint={summary.peak === null ? undefined : t('capacity.atTime', { time: fmt.dateTime(summary.peak.timestamp) })}
         />
-        <KpiTile label={t('capacity.avgLoad')} value={summary.avg === null ? null : fmt.percent(summary.avg, 0)} emptyLabel={t('common.noData')} />
-        <KpiTile
-          label={t('capacity.greenPeak')}
-          icon={Leaf}
-          value={fmt.number(summary.greenPeak, 1)}
-          unit={t('unit.kw')}
-          emptyLabel={t('common.noData')}
-        />
-        <KpiTile label={t('capacity.exportingMax')} icon={Sun} value={fmt.number(summary.exportingMax, 0)} emptyLabel={t('common.noData')} />
-      </div>
+        <SummaryCell label={t('capacity.avgLoad')} value={summary.avg === null ? null : fmt.percent(summary.avg, 0)} />
+        <SummaryCell label={t('capacity.greenPeak')} icon={Leaf} value={fmt.number(summary.greenPeak, 1)} unit={t('unit.kw')} />
+        <SummaryCell label={t('capacity.exportingMax')} icon={Sun} value={fmt.number(summary.exportingMax, 0)} />
+      </section>
 
       <Card
         title={t('capacity.chartTitle')}
@@ -325,8 +342,8 @@ export function CapacityPage(_props: PageProps) {
                 aria-pressed={on}
                 onClick={() => toggle(key)}
                 className={cn(
-                  'flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors focus-ring max-md:min-h-11',
-                  on ? 'border-line-strong bg-surface text-ink shadow-card' : 'border-dashed border-line bg-surface-muted text-ink-subtle line-through',
+                  'flex min-h-9 items-center gap-2 rounded-full border px-3 text-[0.8125rem] font-medium transition-colors focus-ring max-md:min-h-11',
+                  on ? 'border-line bg-surface text-ink hover:border-line-strong' : 'border-dashed border-line bg-transparent text-ink-subtle line-through',
                 )}
               >
                 <LegendSwatch style={SERIES_STYLE[key]} />

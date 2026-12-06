@@ -5,6 +5,7 @@ import { useDataQuery } from '@/hooks/useDataQuery';
 import { useT } from '@/i18n/useT';
 import { cn } from '@/lib/cn';
 import { useDemoStore } from '@/store/useDemoStore';
+import { RoleAvatar } from './RoleAvatar';
 
 interface RoleSwitcherProps {
   readonly currentUser: DemoUser;
@@ -60,7 +61,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
         className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-surface py-1 pl-1 pr-2 text-left transition-colors hover:border-line-strong focus-ring max-md:min-h-11"
       >
         <span aria-hidden="true" data-role={currentUser.role} className="role-orb role-orb-sm">
-          {currentUser.initials}
+          <RoleAvatar role={currentUser.role} size="sm" />
         </span>
         <span className="hidden min-w-0 leading-tight xl:block">
           <span className="block max-w-36 truncate text-sm font-semibold text-ink">{currentUser.fullName}</span>
@@ -106,7 +107,7 @@ export function RoleSwitcher({ currentUser, onRequestReset }: RoleSwitcherProps)
                 )}
               >
                 <span aria-hidden="true" data-role={user.role} className="role-orb role-orb-sm">
-                  {user.initials}
+                  <RoleAvatar role={user.role} size="sm" />
                 </span>
                 <span className="min-w-0 flex-1 leading-tight">
                   <span className="block truncate text-sm font-semibold text-ink">{user.fullName}</span>

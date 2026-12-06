@@ -8,6 +8,7 @@ import { ToneBadge } from '@/components/ui/Badges';
 import { QueryBoundary } from '@/components/ui/Feedback';
 import { LanguageToggle, ThemeToggle } from './Preferences';
 import { LoginStage } from './LoginStage';
+import { RoleAvatar } from './RoleAvatar';
 
 const ROLE_ICON: Readonly<Record<Role, LucideIcon>> = {
   client: House,
@@ -38,7 +39,7 @@ function RoleCard({ user, shortcut, onSelect, onHighlight }: RoleCardProps) {
         className="login-role group focus-ring"
       >
         <span aria-hidden="true" className="role-orb">
-          {user.initials}
+          <RoleAvatar role={user.role} />
           <span className="role-orb-badge">
             <Icon className="size-3" strokeWidth={2.25} />
           </span>

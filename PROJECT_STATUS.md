@@ -176,3 +176,68 @@ Files: `supervisor/IncidentsPage.tsx`, `incidentUi.tsx`, `RequestReplyPanel.tsx`
 4. **Client house ID.** `house_03` (Riad El Andalous, Ariana) is the canonical demo Client house: it is defined once as `CLIENT_HOUSE_ID` in `src/services/mock/topology.ts` and used by the Client account, the seed incidents and requests. The UI shows the ID from the user record, so no label needed changing. The project brief's `house_01` does not apply to this baseline; the Client ↔ Supervisor ↔ Admin loop runs on `house_03`.
 
 Verification: `npm run typecheck` 0 errors, `npm run build` passes with no warnings.
+
+## v3 Jury Polish (visual redesign only)
+
+Approved plan: Phase 1 Global + Login, Phase 2 Client portal, Phase 3 Supervisor Grid Map as a 24-governorate tile cartogram (Option A: only Ariana, Tunis and Sousse lit and drillable; the other 21 dim, "Not monitored in this demo", no numbers), Phase 4 remaining Supervisor/Admin cohesion and verification. No new workflows, data or dependencies.
+
+### Phase 1 — Global system and Login (done, approved)
+
+- **House labels.** `displayPlace()` / `place()` in `src/i18n/useT.ts` shows `house_03` as "House 3" / "Maison 3" across Client home, incidents, incident detail, grid map, hover card, drawer and search. Narratives (`services/mock/narratives.ts`) fill `{place}` with the readable label. Search accepts "House 8" / "Maison 8". Internal IDs and routes are unchanged. `STORE_SCHEMA_VERSION` is now 2 so saved demo data with old narrative text is rebuilt once (theme and language kept).
+- **Ambient backdrop.** `.app-ambient` on the AppShell root with new `--ambient-a/b/c` tokens (light and dark).
+- **Portrait avatars.** New `src/components/shell/RoleAvatar.tsx` (decorative SVG, token-painted via `.avatar-*` classes and new `--avatar-*` tokens) replaces initials on the login cards and in the role switcher.
+- **Login as one scene.** The panel border and solid fill are gone; the shell carries the stage gradient, a long reading veil and a slow aurora drift; the stage is transparent and its pointer light spans the scene. Role cards are frosted. One-click demo entry, keys 1–3 and the info-only STEG account block are unchanged.
+- **Checks.** 1440×900: page height 900px (no scroll) in EN and FR, light and dark. FR top nav at 1280px: no overflow for any role, so no nav change was needed. `npm run typecheck` 0 errors; `npm run build` passes, no size warning (largest chunk: charts 290.4 kB).
+
+### Phase 2 — Client portal (done, approved)
+
+- **Home** (`ClientHome.tsx`): one integrated hero replaces the separate header and house/chart card. Left: greeting, name, location, meter, and a compact house with a single grid → home flow (new compact cable route in `IsoHouse.tsx`; no ghost panels, since `house_03` is not a prosumer) and a "STEG grid → home" chip; the solar prompt is its own button. Right: regional status, attention, today's total at 2.5rem and the chart.
+- **Consumption:** weekly and monthly views draw one zero-based bar per day; today's running total is a faint dashed bar ("so far" in the tooltip). Axis ticks get 2 decimals when totals are below 1 kWh (no more repeated "0" ticks). Calendar colours span complete days only, so today's partial total no longer flattens the scale; each cell has a bar on one absolute scale and shows 1 fixed decimal; today is a dashed "so far" cell. The day panel adds "This day vs 30-day average" bars.
+- **Green Advisor:** "Your home today" (Measured: no panels, grid → home only, measured 30-day total) vs "With solar" (Estimated: the existing simulator). Picking a size switches to the solar view.
+- **Assistance:** category tiles are compact rows with an icon chip. **Report:** the six-month trend is a bar chart with the report month solid; tip notes use left rules instead of filled boxes (`.tip-action` removed).
+- New keys (EN/FR): `home.flowGrid`, `home.flowGridBody`, `heatmap.soFar`, `heatmap.thisDay`, `heatmap.average30`, `advisor.mode.*`, `advisor.today.*`; `home.houseAlt` reworded.
+- Checks: EN light and FR dark screenshots of all five Client pages, no console errors, no horizontal overflow. `npm run typecheck` 0 errors; `npm run build` passes.
+
+### Phase 3 — Supervisor Grid Map and Capacity (done, approved)
+
+- **National level is now a tile cartogram** (`src/features/supervisor/grid/GovernorateCartogram.tsx`, Option A): Tunisia's 24 governorates as equal tiles on a 5 × 9 grid placed by geography, north on top. Ariana, Tunis and Sousse (the only regions in the data) are raised, tinted by their state, show their state and a state-mix bar, and drill down on click or Enter. The other 21 are flat and dim with "Not monitored", no numbers, and are not focusable. On phones the map is an overview with three large buttons for the monitored governorates. Region and neighbourhood levels still use the radial `GraphCanvas`; houses still open `HouseDrawer`.
+- **Legend:** state hints wrap instead of truncating.
+- **Capacity (hierarchy only):** scope and range moved to a plain toolbar; KPIs are one divided strip with peak load as the lead figure; the % axis uses 25% steps and the kW axis the same tick count; series toggles are light pills.
+- New keys (EN/FR): `gov.*` (24), `grid.notMonitored`, `grid.notMonitoredAria`, `grid.cartogramNote`, `grid.cartogramAria`, `grid.helpCartogram`.
+- Checks: EN light and FR dark at 1440px, 390px mobile (no horizontal overflow), drill Tunisia → Tunis → neighbourhood → house drawer, no console errors. `npm run typecheck` 0 errors; `npm run build` passes.
+
+### Phase 4 — Supervisor/Admin cohesion and final verification (done, awaiting review)
+
+- **Incidents:** the four count cards are now one divided strip, matching Home and Capacity.
+- **Incident detail:** the AI recommendation is a left rule instead of a filled box; similar past cases are hairline-divided columns instead of boxes inside the card.
+- **Monitoring:** service cards drop the heavy coloured left border; the health badge carries the state.
+- Pipeline, Audit Logs and Test & Simulation already matched and were left as they are.
+- End-to-end loop verified in the browser: Client (House 3) submits REQ → Supervisor queue count and row appear → Dispatch inspection with a note → Client timeline shows "Technician dispatched" and the bell shows 2 new → Admin Audit Log lists both entries with the note → Reset Demo Data restores the baseline.
+- Audits: no hex or rgb colours in any `.tsx`; EN/FR key parity is enforced by the `Record<TranslationKey, string>` type on `fr`. `npm run typecheck` 0 errors; `npm run build` passes.
+
+## v4 — 3D Grid Map and customizable Green Advisor
+
+### Step 1 — 3D semantic-zoom Grid Map (done, approved)
+
+- **Engine:** `maplibre-gl` 5 (own lazy chunk, loaded only on the Grid Map page). Basemap: OpenFreeMap Positron (light) / Dark, no API key; offline fallback to our own outlines.
+- **Geography:** `src/data/tunisiaGovernorates.geojson` from geoBoundaries gbOpen TUN ADM1 (simplified, OpenStreetMap, ODbL), trimmed to 92 KB with ISO codes and label points. The link first suggested (riatelab) was unusable (duplicated and missing governorates, no licence).
+- **New files:** `src/features/supervisor/map/TunisiaGridMap.tsx` (map, HUD, labels, semantic zoom), `mapGeo.ts` (governorates, approximate neighbourhood hubs, illustrative substations and home lots, GeoJSON builders), `mapTheme.ts` (CSS-token bridge, basemap loader).
+- **Removed:** `GovernorateCartogram.tsx`, `GraphCanvas.tsx` and their CSS and unused keys. Kept: NodeHoverCard, GridSearch, HouseDrawer, list view, legend.
+- **Tokens:** new `--map-*` (light and dark) in `src/index.css`. No colours in TSX.
+- **Keys (EN/FR):** `map.*`, `grid.helpList`.
+- Checks: national → governorate → street by click and by wheel, zoom back out by wheel (breadcrumb follows), house opens the drawer, hover card, EN light, FR dark, 390px phone with no horizontal overflow, no console errors. `npm run typecheck` 0 errors; `npm run build` passes.
+
+### Step 2 — Customizable Green Advisor (done, awaiting review)
+
+- **Types (`src/types/index.ts`):** `SOLAR_CAPACITY_OPTIONS_KWP` replaced by `PANEL_COUNT_RANGE` (0–24), `PANEL_COUNT_PRESETS` (6/12/18), `PANEL_WATTAGES` (400/450/550) + `PANEL_AREA_M2`, `ROOF_ORIENTATIONS` (south, south_east_west, east_west), `BATTERY_SIZE_RANGE_KWH` (0–30, step 1). `SolarAdvisorInput` is now `{ panelCount, panelWattage, orientation, batteryEnabled, batteryKwh }`; `SolarAdvisorEstimate` adds `capacityKwp`, `panelAreaM2`, `eveningCoveragePct`.
+- **Model (`mockAdapter.ts`, via `dataService`):** hourly battery state-of-charge simulation (90 % usable, 0.95 one-way efficiency), orientation yield and spread factors (100 / 95 / 85 %), an eight-day weather pattern with a warm-up pass, evening window 18:00–22:00. All figures `provenance: 'estimated'`; no costs, tariffs or payback.
+- **IsoHouse:** props `panels`, `panelWattage`, `ghostPanels`, `batteryKwh`. Draws exactly N panels (rows of 6, length by wattage, only new panels animate) and a battery stack of 5 kWh modules with the last one part-filled. ClientHome is unchanged (flows only).
+- **Advisor screen:** `ArrayControls` (stepper slider, preset chips, kWp and m² summary, wattage and orientation segmented controls) and `BatteryControls` (Switch + stepper slider), used in the guide and in Explore mode. Results add "Your system" and "Evening use covered". Assumptions add orientation, battery and weather notes.
+- **Keys (EN/FR):** `unit.kwp`, `advisor.panels*`, `presetsLabel`, `arraySummary`, `wattage*`, `orientation*`, `battery(Decrease|Increase)`, `result.system*`, `result.evening*`, `assumption(Orientation|Battery|Weather)`; removed `advisor.capacity`, `capacityHint`, `panelsAndRoof`.
+- **Known limit:** with large systems (e.g. 18 × 550 W + 22 kWh) the evening coverage can read 100 %, because long cloudy periods are not modelled. The weather assumption says so instead of capping the number.
+- Checks: EN light desktop, FR dark 390px phone (no horizontal overflow), 24 panels + 30 kWh midday and evening scenes, 0 panels, ClientHome house still renders, no console errors. `npm run typecheck` 0 errors; `npm run build` passes.
+
+### Next steps
+
+- Review the Advisor; then the v4 work is ready to commit.
+

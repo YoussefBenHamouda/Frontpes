@@ -1,5 +1,7 @@
 /**
- * Interactive whole-house timeline (Recharts area chart).
+ * Interactive whole-house timeline (Recharts).
+ * - hourly buckets: area line; daily buckets (7/30 days): one bar per day on a
+ *   zero-based scale, with today's still-running total drawn as a faint bar
  * - hover for exact values, peak + unusual-variation markers
  * - optional previous-period overlay
  * - full mode: drag across the plot to zoom, Brush to select a range, reset
@@ -7,7 +9,9 @@
 import { useId, useMemo, useState, type ReactElement } from 'react';
 import {
   Area,
+  Bar,
   Brush,
+  Cell,
   CartesianGrid,
   ComposedChart,
   Line,
@@ -36,6 +40,12 @@ export interface TimelineDatum {
   readonly kwh: number | null;
   readonly previous: number | null;
   readonly isPeak: boolean;
+  /** The bucket is still being measured (e.g. today in the 7-day view). */
+  readonly partial: boolean;
+  /** Complete buckets only (drawn as the hourly line). */
+  readonly settled: number | null;
+  /** The running total of the bucket still being measured (drawn as an open marker, not joined to the line). */
+  readonly running: number | null;
   readonly variation: Variation;
   readonly provenance: Provenance;
 }
@@ -68,6 +78,9 @@ export function buildTimeline(series: ConsumptionSeries, previous: readonly (num
     kwh: point.kwh,
     previous: previous?.[index] ?? null,
     isPeak: point.isPeak,
+    partial: point.kwh !== null && isIncomplete(point, series.bucket, now),
+    settled: point.kwh !== null && isIncomplete(point, series.bucket, now) ? null : point.kwh,
+    running: point.kwh !== null && isIncomplete(point, series.bucket, now) ? point.kwh : null,
     variation: point.isPeak || isIncomplete(point, series.bucket, now) ? null : variationOf(point.kwh, stats),
     provenance: point.provenance,
   }));
@@ -82,6 +95,9 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
 
   const formatTick = (iso: string): string => (hourly ? fmt.hour(iso) : series.view === 'weekly' ? fmt.weekday(iso) : fmt.dayMonth(iso));
   const formatTitle = (iso: string): string => (hourly ? `${fmt.dayMonth(iso)} · ${fmt.hour(iso)}` : fmt.date(iso));
+  const maxValue = data.reduce((highest, datum) => Math.max(highest, datum.kwh ?? 0, datum.previous ?? 0), 0);
+  // Small totals (e.g. just after midnight) need extra decimals so axis ticks stay distinct.
+  const tickDecimals = maxValue < 1 ? 2 : maxValue < 10 ? 1 : 0;
   const kwhText = (value: number | null) => (value === null ? t('common.notYetMeasured') : t('unit.kwhValue', { value: fmt.number(value, 2) }));
 
   const renderTooltip = (props: TooltipLikeProps) => {
@@ -91,6 +107,7 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
       <ChartTooltipCard title={formatTitle(datum.start)}>
         <TooltipRow swatch={datum.isPeak ? CHART_COLORS.peak : CHART_COLORS.load} label={t('consumption.energy')} value={kwhText(datum.kwh)} />
         {previous !== null && <TooltipRow swatch={CHART_COLORS.previous} label={t('timeline.previousPeriod')} value={kwhText(datum.previous)} />}
+        {datum.partial && <p className="text-ink-muted">{t('heatmap.soFar')}</p>}
         {datum.isPeak && <p className="font-medium text-warning-ink">{t('consumption.peakMarker')}</p>}
         {datum.variation !== null && <p className="font-medium text-ink">{t(`timeline.variation.${datum.variation}`)}</p>}
         <p className="pt-0.5 text-xs text-ink-subtle">{t(`provenance.${datum.provenance}`)}</p>
@@ -117,6 +134,14 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
     return <g key={key} />;
   };
 
+  /** Open dashed marker for the hour still being measured: a few minutes of data must not read as a drop. */
+  const renderRunningDot = (props: unknown): ReactElement<SVGElement> => {
+    const candidate = props as { cx?: number; cy?: number; index?: number };
+    const key = `running-${String(candidate.index ?? 0)}`;
+    if (typeof candidate.cx !== 'number' || typeof candidate.cy !== 'number') return <g key={key} />;
+    return <circle key={key} cx={candidate.cx} cy={candidate.cy} r={4} fill="var(--surface)" stroke={CHART_COLORS.load} strokeWidth={1.75} strokeDasharray="2.5 2" />;
+  };
+
   const interactive = !compact && onRangeChange !== undefined;
   const lastIndex = Math.max(0, data.length - 1);
   const startIndex = range?.startIndex ?? 0;
@@ -137,7 +162,7 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={data}
-            margin={{ top: 10, right: compact ? 4 : 8, bottom: 0, left: compact ? -18 : -8 }}
+            margin={{ top: 10, right: compact ? 4 : 8, bottom: 0, left: (compact ? -18 : -8) + (tickDecimals >= 2 ? 10 : 0) }}
             onMouseDown={interactive ? (state) => {
               const index = state.activeTooltipIndex;
               if (typeof index === 'number') setDrag({ from: index, to: index });
@@ -165,22 +190,42 @@ export function TimelineChart({ series, previous = null, height = 300, compact =
               interval="preserveStartEnd"
               minTickGap={compact ? 28 : 18}
             />
-            <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48} tickFormatter={(value: number) => fmt.number(value, 1)} />
-            <Tooltip cursor={{ stroke: CHART_COLORS.axis, strokeDasharray: '3 3' }} content={renderTooltip} isAnimationActive={false} />
+            <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48} domain={[0, 'auto']} tickFormatter={(value: number) => fmt.number(value, tickDecimals)} />
+            <Tooltip
+              cursor={hourly ? { stroke: CHART_COLORS.axis, strokeDasharray: '3 3' } : { fill: CHART_COLORS.selection }}
+              content={renderTooltip}
+              isAnimationActive={false}
+            />
             {previous !== null && (
               <Line type="monotone" dataKey="previous" stroke={CHART_COLORS.previous} strokeWidth={1.5} strokeDasharray="4 4" dot={false} activeDot={false} isAnimationActive={false} connectNulls={false} />
             )}
-            <Area
-              type="monotone"
-              dataKey="kwh"
-              stroke={CHART_COLORS.load}
-              strokeWidth={2.25}
-              fill={`url(#${gradientId})`}
-              dot={renderDot}
-              activeDot={{ r: 4.5, fill: CHART_COLORS.load, stroke: 'var(--surface)', strokeWidth: 2 }}
-              isAnimationActive={false}
-              connectNulls={false}
-            />
+            {hourly ? (
+              <Area
+                type="monotone"
+                dataKey="settled"
+                stroke={CHART_COLORS.load}
+                strokeWidth={2.25}
+                fill={`url(#${gradientId})`}
+                dot={renderDot}
+                activeDot={{ r: 4.5, fill: CHART_COLORS.load, stroke: 'var(--surface)', strokeWidth: 2 }}
+                isAnimationActive={false}
+                connectNulls={false}
+              />
+            ) : null}
+            {hourly && <Line dataKey="running" stroke="none" dot={renderRunningDot} activeDot={false} legendType="none" isAnimationActive={false} />}
+            {hourly ? null : (
+              <Bar dataKey="kwh" radius={[4, 4, 0, 0]} maxBarSize={compact ? 22 : 34} isAnimationActive={false}>
+                {data.map((datum) => (
+                  <Cell
+                    key={datum.start}
+                    fill={datum.isPeak ? CHART_COLORS.peak : CHART_COLORS.load}
+                    fillOpacity={datum.partial ? 0.3 : datum.isPeak ? 0.95 : 0.82}
+                    stroke={datum.partial ? CHART_COLORS.load : 'none'}
+                    strokeDasharray={datum.partial ? '3 3' : undefined}
+                  />
+                ))}
+              </Bar>
+            )}
             {drag !== null && drag.from !== drag.to && (
               <ReferenceArea
                 x1={data[Math.min(drag.from, drag.to)]?.start}

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowRight, ArrowUpRight, CircleCheck, Clock3, LifeBuoy, MapPin, Megaphone, Radio } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CircleCheck, Clock3, LifeBuoy, MapPin, Megaphone, Radio, Sun, Zap } from 'lucide-react';
 import type { ClientKpis, ClientRequest, ConsumptionView } from '@/types';
 import { CONSUMPTION_VIEWS } from '@/types';
 import type { PageProps } from '@/App';
@@ -121,7 +121,7 @@ function RequestRow({ request, onOpen }: { readonly request: ClientRequest; read
 }
 
 export function ClientHome({ user, navigate }: PageProps) {
-  const { t, fmt } = useT();
+  const { t, fmt, place } = useT();
   const [view, setView] = useState<ConsumptionView>('daily');
   const houseId = user.houseId ?? '';
   const regionId = user.regionId ?? '';
@@ -149,14 +149,14 @@ export function ClientHome({ user, navigate }: PageProps) {
 
   return (
     <div className="space-y-6">
-      {/* Context header: who, where, meter status, attention. */}
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0">
+      {/* Integrated hero: who and where, the home fed by the grid, and today's measured use. */}
+      <section className="home-hero card grid overflow-hidden lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]" aria-label={t('home.compositionLabel')}>
+        <div className="house-stage relative flex min-w-0 flex-col p-5 sm:p-6 lg:border-r lg:border-line-subtle">
           <p className="text-eyebrow uppercase text-ink-subtle">
             {t(greetingKey(Date.now()))} · <time dateTime={new Date().toISOString()}>{fmt.date(new Date().toISOString())}</time>
           </p>
-          <h1 className="mt-1.5 text-[1.75rem] font-semibold leading-tight tracking-[-0.03em] text-ink sm:text-display">{t('client.welcome', { name: firstName })}</h1>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[0.8125rem] text-ink-muted">
+          <h1 className="mt-1.5 text-[1.75rem] font-semibold leading-tight tracking-[-0.03em] text-ink sm:text-[2rem]">{t('client.welcome', { name: firstName })}</h1>
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[0.8125rem] text-ink-muted">
             <span className="flex items-center gap-1.5">
               <MapPin aria-hidden="true" className="size-3.5 text-ink-subtle" />
               {t('home.location')}
@@ -164,67 +164,71 @@ export function ClientHome({ user, navigate }: PageProps) {
             <span className="flex items-center gap-1.5">
               <span data-tone="normal" className="tone-dot" aria-hidden="true" />
               <Radio aria-hidden="true" className="size-3.5 text-ink-subtle" />
-              {t('home.meterConnected', { house: houseId })}
+              {t('home.meterConnected', { house: place(houseId) })}
             </span>
-            {region.data !== undefined && <RegionalStatusBadge level={region.data.level} regionName={region.data.regionName} />}
           </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => navigate('assistance')}
-          className={cn(
-            'flex min-h-11 items-center gap-2 rounded-xl border px-3.5 py-2 text-left text-sm transition-colors focus-ring',
-            needsAttention ? 'border-line bg-surface hover:bg-surface-hover' : 'border-transparent text-ink-muted hover:bg-surface-hover',
-          )}
-        >
-          {needsAttention ? (
-            <span data-tone="under_investigation" className="tone-text flex items-center gap-2 font-medium">
-              <Clock3 aria-hidden="true" className="size-4" />
-              {openRequests.length > 0 ? t('home.attentionRequests', { count: openRequests.length }) : t('home.attentionRegion')}
-            </span>
-          ) : (
-            <span data-tone="normal" className="tone-text flex items-center gap-2 font-medium">
-              <CircleCheck aria-hidden="true" className="size-4" />
-              {t('home.allClear')}
-            </span>
-          )}
-        </button>
-      </header>
 
-      {/* Main composition: the house (→ Green Advisor) next to the consumption chart (→ Consumption). */}
-      <section className="card grid overflow-hidden lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]" aria-label={t('home.compositionLabel')}>
-        <button
-          type="button"
-          onClick={() => navigate('advisor')}
-          className="house-stage group relative flex min-h-64 flex-col justify-between p-5 text-left focus-ring lg:min-h-0 lg:border-r lg:border-line"
-        >
-          <span className="relative z-10 flex items-center justify-between gap-2">
-            <span className="text-eyebrow uppercase text-ink-subtle">{t('home.yourHome')}</span>
-          </span>
-          <span className="relative -mx-2 my-2 block transition-transform duration-500 ease-fluid group-hover:-translate-y-1 motion-reduce:transform-none">
-            <IsoHouse variant="compact" ghostCapacityKwp={5} title={t('home.houseAlt')} />
-          </span>
-          <span className="relative z-10 flex items-end justify-between gap-3">
-            <span className="min-w-0">
-              <span className="block text-[0.9375rem] font-semibold text-ink">{t('home.solarPrompt')}</span>
-              <span className="mt-0.5 block text-[0.8125rem] text-ink-muted">{t('home.solarPromptBody')}</span>
+          <div className="relative -mx-3 mt-2 flex-1">
+            <IsoHouse variant="compact" flows={{ gridToHome: 0.55 }} title={t('home.houseAlt')} />
+            <span className="home-flow-chip numeric">
+              <Zap aria-hidden="true" className="size-3.5" />
+              {t('home.flowGrid')}
             </span>
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-line bg-surface text-ink-muted transition-colors group-hover:border-transparent group-hover:bg-primary group-hover:text-primary-fg">
+          </div>
+          <p className="text-xs leading-relaxed text-ink-muted">{t('home.flowGridBody')}</p>
+
+          <button
+            type="button"
+            onClick={() => navigate('advisor')}
+            className="group mt-4 flex items-center justify-between gap-3 rounded-xl border border-line-subtle bg-surface/70 px-3.5 py-3 text-left transition-colors hover:border-line hover:bg-surface focus-ring"
+          >
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                <Sun aria-hidden="true" className="size-4 text-ink-subtle" />
+                {t('home.solarPrompt')}
+              </span>
+              <span className="mt-0.5 block text-xs text-ink-muted">{t('home.solarPromptBody')}</span>
+            </span>
+            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-line text-ink-muted transition-colors group-hover:border-transparent group-hover:bg-primary group-hover:text-primary-fg">
               <ArrowRight aria-hidden="true" className="size-4" />
             </span>
-          </span>
-        </button>
+          </button>
+        </div>
 
         <div className="flex min-w-0 flex-col p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {region.data !== undefined ? <RegionalStatusBadge level={region.data.level} regionName={region.data.regionName} /> : <span />}
+            <button
+              type="button"
+              onClick={() => navigate('assistance')}
+              className={cn(
+                'flex min-h-10 items-center gap-2 rounded-lg px-2.5 max-md:min-h-11 py-1.5 text-left text-[0.8125rem] transition-colors hover:bg-surface-hover focus-ring',
+                needsAttention && 'border border-line-subtle',
+              )}
+            >
+              {needsAttention ? (
+                <span data-tone="under_investigation" className="tone-text flex items-center gap-2 font-medium">
+                  <Clock3 aria-hidden="true" className="size-4" />
+                  {openRequests.length > 0 ? t('home.attentionRequests', { count: openRequests.length }) : t('home.attentionRegion')}
+                </span>
+              ) : (
+                <span data-tone="normal" className="tone-text flex items-center gap-2 font-medium">
+                  <CircleCheck aria-hidden="true" className="size-4" />
+                  {t('home.allClear')}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-end justify-between gap-3 border-t border-line-subtle pt-5">
             <div className="min-w-0">
               <h2 className="text-[0.9375rem] font-semibold text-ink">{t(`home.chartTitle.${view}`)}</h2>
               <div className="mt-1 flex items-baseline gap-1.5">
                 {headerTotal === null ? (
-                  <span className="skeleton inline-block h-8 w-28" aria-hidden="true" />
+                  <span className="skeleton inline-block h-10 w-32" aria-hidden="true" />
                 ) : (
                   <>
-                    <span className="numeric text-[2rem] font-semibold leading-9 tracking-[-0.03em] text-ink">{fmt.number(headerTotal, 1)}</span>
+                    <span className="numeric text-[2.5rem] font-semibold leading-10 tracking-[-0.035em] text-ink">{fmt.number(headerTotal, 1)}</span>
                     <span className="text-sm font-medium text-ink-subtle">{t('unit.kwh')}</span>
                   </>
                 )}
@@ -246,7 +250,7 @@ export function ClientHome({ user, navigate }: PageProps) {
             title={t('home.openInConsumption')}
           >
             <QueryBoundary query={series} loadingLines={5}>
-              {(data) => <TimelineChart series={data} height={232} compact />}
+              {(data) => <TimelineChart series={data} height={248} compact />}
             </QueryBoundary>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-subtle">

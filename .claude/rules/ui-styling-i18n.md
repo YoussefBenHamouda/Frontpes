@@ -1,0 +1,20 @@
+---
+paths:
+  - "src/index.css"
+  - "src/components/ui/**"
+  - "src/components/charts/**"
+  - "src/components/shell/**"
+  - "src/features/**/*.tsx"
+  - "src/i18n/**"
+---
+
+# UI, styling and i18n
+
+- Tailwind v4 only: colours, fonts and breakpoints are `@theme` tokens in `src/index.css` (the default palette is removed with `--color-*: initial`). Add a token there before using a new colour.
+- Zero hex, rgb or hsl literals in `.tsx`/`.ts`. Status tones come from `src/components/ui/tones.ts`.
+- Every new token gets a Light (`:root`) and Dark (`.dark`) value; check both themes.
+- Reuse existing primitives (`components/ui/*` Button, Card, Badges, Form, Feedback, Overlays; `chartKit.tsx` for charts) before creating new ones.
+- Node state is never shown by colour alone: pair it with an icon and a text label.
+- Numbers (kW, kWh, %, counts, timestamps) use tabular numerals; motion respects `prefers-reduced-motion`; touch targets are at least 44px on mobile; no horizontal overflow at 390px.
+- All UI strings go through `useT()` from `src/i18n/useT.ts`. Add each key to both `en` and `fr` in `translations.ts` (`fr` is typed `Record<TranslationKey, string>`, so a missing key fails typecheck). No inline strings and no local translation helpers.
+- Remove keys that are no longer used.

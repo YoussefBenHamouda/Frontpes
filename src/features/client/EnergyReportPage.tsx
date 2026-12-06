@@ -3,8 +3,8 @@
  * returned by the data service (whole-house meter totals). There is no
  * arbitrary score and no export: the report is read on screen.
  */
-import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   ArrowRight,
   CalendarDays,
@@ -163,38 +163,22 @@ function TrendChart({ report }: { readonly report: MonthlyEnergyReport }) {
     );
   };
 
-  const renderDot = (props: unknown): ReactElement<SVGElement> => {
-    const candidate = props as { cx?: number; cy?: number; payload?: unknown; index?: number };
-    const key = `trend-dot-${String(candidate.index ?? 0)}`;
-    if (typeof candidate.cx !== 'number' || typeof candidate.cy !== 'number' || !isTrendDatum(candidate.payload)) return <g key={key} />;
-    if (candidate.payload.current) {
-      return (
-        <g key={key}>
-          <circle cx={candidate.cx} cy={candidate.cy} r={9} fill={CHART_COLORS.load} fillOpacity={0.16} />
-          <circle cx={candidate.cx} cy={candidate.cy} r={4.5} fill={CHART_COLORS.load} stroke="var(--surface)" strokeWidth={2} />
-        </g>
-      );
-    }
-    return <circle key={key} cx={candidate.cx} cy={candidate.cy} r={3} fill="var(--surface)" stroke={CHART_COLORS.load} strokeWidth={1.75} />;
-  };
-
   return (
     <figure>
       <div className="h-64 w-full">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 12, right: 12, bottom: 0, left: -8 }}>
-            <defs>
-              <linearGradient id="reportTrendFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={CHART_COLORS.load} stopOpacity={0.26} />
-                <stop offset="100%" stopColor={CHART_COLORS.load} stopOpacity={0.02} />
-              </linearGradient>
-            </defs>
+          <BarChart data={data} margin={{ top: 12, right: 12, bottom: 0, left: -8 }}>
             <CartesianGrid vertical={false} stroke={CHART_COLORS.grid} />
             <XAxis dataKey="month" tickFormatter={(value: string) => fmt.shortMonth(yearMonthToIso(value))} tick={AXIS_TICK} tickLine={false} axisLine={false} />
             <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={48} tickFormatter={(value: number) => fmt.number(value, 0)} />
-            <Tooltip content={renderTooltip} cursor={{ stroke: CHART_COLORS.axis, strokeDasharray: '3 3' }} isAnimationActive={false} />
-            <Area type="monotone" dataKey="kwh" stroke={CHART_COLORS.load} strokeWidth={2.5} fill="url(#reportTrendFill)" dot={renderDot} activeDot={false} isAnimationActive={false} />
-          </AreaChart>
+            <Tooltip content={renderTooltip} cursor={{ fill: CHART_COLORS.selection }} isAnimationActive={false} />
+            {/* One bar per month on a zero-based scale; the report month is the solid bar. */}
+            <Bar dataKey="kwh" radius={[5, 5, 0, 0]} maxBarSize={44} isAnimationActive={false}>
+              {data.map((datum) => (
+                <Cell key={datum.month} fill={CHART_COLORS.load} fillOpacity={datum.current ? 0.95 : 0.38} />
+              ))}
+            </Bar>
+          </BarChart>
         </ResponsiveContainer>
       </div>
       <ChartDataTable
@@ -421,11 +405,11 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                     <h3 className="mt-1 text-base font-semibold tracking-[-0.01em] text-ink">{t(`ecoTip.${tip}.title`)}</h3>
                     <p className="mt-1.5 text-sm leading-relaxed text-ink-muted">{t(`ecoTip.${tip}.body`)}</p>
                     <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div className="rounded-lg bg-surface-muted px-3.5 py-3">
+                      <div className="border-l-2 border-line py-0.5 pl-3.5">
                         <p className="text-eyebrow uppercase text-ink-subtle">{t('report.tipWhy')}</p>
                         <p className="mt-1 text-[0.8125rem] leading-relaxed text-ink">{t(`ecoTip.${tip}.why`)}</p>
                       </div>
-                      <div className="tip-action rounded-lg px-3.5 py-3">
+                      <div className="border-l-2 border-primary py-0.5 pl-3.5">
                         <p className="text-eyebrow uppercase text-primary">{t('report.tipAction')}</p>
                         <p className="mt-1 text-[0.8125rem] leading-relaxed text-ink">{t(`ecoTip.${tip}.action`)}</p>
                       </div>

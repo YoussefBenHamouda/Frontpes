@@ -175,6 +175,46 @@ export interface HouseTelemetry {
   readonly provenance: Provenance;
 }
 
+/**
+ * Map position of a node (WGS84).
+ * - approximate:  a real place (delegation centre, substation site), positioned approximately
+ * - illustrative: a generated layout (house lots, street blocks); there is no real street geometry
+ */
+export interface NodeGeo {
+  readonly lng: number;
+  readonly lat: number;
+  readonly placement: 'approximate' | 'illustrative';
+}
+
+/** Dominant energy character of a governorate, which drives its demo load and solar profile. */
+export const REGION_ENERGY_PROFILES = ['urban_commercial', 'industrial_port', 'solar_prosumer', 'agri_residential'] as const;
+export type RegionEnergyProfile = (typeof REGION_ENERGY_PROFILES)[number];
+
+/** Contract-level class of a connection, set from the meter contract rather than inferred from load. */
+export const HOUSE_LOAD_CLASSES = ['standard', 'high_load', 'prosumer'] as const;
+export type HouseLoadClass = (typeof HOUSE_LOAD_CLASSES)[number];
+
+/**
+ * Street block a house lot belongs to: lots are grouped along short street
+ * segments so a map can place them in rows facing a street (illustrative).
+ */
+export interface StreetBlockRef {
+  readonly blockId: string;
+  /** Street bearing in degrees clockwise from north. */
+  readonly bearingDeg: number;
+  /** 0 = lots on the left of the street, 1 = lots on the right. */
+  readonly side: 0 | 1;
+  /** Lot order along the street, starting at 0. */
+  readonly slot: number;
+}
+
+/** Feeding infrastructure for an area (illustrative topology, named after its place). */
+export interface FeederInfo {
+  readonly substationName: string;
+  readonly substationGeo: NodeGeo;
+  readonly feederId: string;
+}
+
 interface GridNodeBase {
   readonly id: NodeId;
   readonly level: NodeLevel;
@@ -184,6 +224,8 @@ interface GridNodeBase {
   readonly childIds: readonly NodeId[];
   /** Houses: own state. Areas: rolled-up worst state by NODE_STATE_SEVERITY. */
   readonly state: NodeState;
+  /** Map position; optional so a backend can omit it. */
+  readonly geo?: NodeGeo;
 }
 
 export interface HouseNode extends GridNodeBase {
@@ -194,10 +236,18 @@ export interface HouseNode extends GridNodeBase {
   readonly installedPvKwp: number | null;
   readonly telemetry: HouseTelemetry;
   readonly activeIncidentId: IncidentId | null;
+  readonly loadClass?: HouseLoadClass;
+  readonly block?: StreetBlockRef;
 }
 
 export interface AreaNode extends GridNodeBase {
   readonly level: AreaLevel;
+  /** Regions only: ISO 3166-2:TN code, e.g. "TN-61". */
+  readonly isoCode?: string;
+  /** Regions only. */
+  readonly energyProfile?: RegionEnergyProfile;
+  /** Regions: main substation. Neighbourhoods: the feeder that supplies them. */
+  readonly feeder?: FeederInfo;
   readonly houseCount: number;
   readonly stateCounts: NodeStateCounts;
   /** Sum of child import power (feeder telemetry). */
@@ -211,10 +261,22 @@ export interface AreaNode extends GridNodeBase {
 
 export type GridNode = HouseNode | AreaNode;
 
+/**
+ * Where a dataset comes from. `demo_seed` marks the deterministic frontend
+ * demo data served by the mock adapter. A real backend reports `live`.
+ */
+export interface DatasetInfo {
+  readonly origin: 'demo_seed' | 'live';
+  /** Seed of the deterministic generator; `null` for live data. */
+  readonly seed: number | null;
+  readonly version: string;
+}
+
 export interface GridSnapshot {
   readonly generatedAt: IsoDateTime;
   readonly rootId: NodeId;
   readonly nodes: Readonly<Record<NodeId, GridNode>>;
+  readonly dataset?: DatasetInfo;
 }
 
 export interface BreadcrumbItem {

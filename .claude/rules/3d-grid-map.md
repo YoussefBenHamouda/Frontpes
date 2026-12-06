@@ -4,12 +4,13 @@ paths:
   - "src/features/supervisor/grid/**"
 ---
 
-# 3D Grid Map (MapLibre)
+# 3D Grid Map (Three.js)
 
-- WebGL layers cannot read CSS: resolve colours at runtime through `readMapPalette()` in `mapTheme.ts` (`getComputedStyle(document.documentElement)` over the `--st-*` and `--map-*` tokens). Never hardcode colours in layer paint.
-- On theme change the style is reloaded and the layers reinstalled on `style.load`; keep that path working. On unmount, remove the map, its listeners, markers, observers and animation frames.
-- Keep the attribution "© OpenStreetMap contributors · geoBoundaries" visible. Governorate geometry is geoBoundaries ADM1; neighbourhood hubs are approximate; substations, feeders and house lots are an illustrative layout and must stay labelled as such. Never present them as real street geometry.
-- Basemap is OpenFreeMap (no API key) with the offline fallback in `mapTheme.ts`; do not add keyed tile providers.
-- Do not read `src/data/tunisiaGovernorates.geojson` unless you are editing geometry; use `mapGeo.ts` exports instead.
-- `maplibre-gl` stays in its own lazy chunk (see `vite.config.ts`) and is loaded only by the Grid Map page. Do not add other map or 3D libraries.
-- Keep the semantic zoom levels, breadcrumb, hover card (`NodeHoverCard`), house click → `HouseDrawer`, Esc to go up, and the list view working together.
+- Engine: a custom, isolated `three` scene of Tunisia only. No basemap, no world tiles, no neighbouring countries, no keyed providers, and no other map or 3D library (MapLibre is legacy and is removed in Stage 2).
+- `three` is loaded only by the Grid Map page, through a lazy `import()` and its own chunk in `vite.config.ts`. It is never part of the main bundle.
+- Geometry: Tunisia's 24 governorates only, with simplified vertices so the map holds 60 fps on mid-range laptops. Use `mapGeo.ts` exports and do not read `src/data/*.geojson` unless you are editing geometry.
+- Data: positions, substations, feeders and street blocks come from the grid snapshot (`node.geo`, `node.block`) through `getDataService()`. Never hardcode places or coordinates in components. Hubs are `approximate` and lots are `illustrative`, so label them that way and never present them as real street geometry.
+- Colours: WebGL cannot read CSS, so read the `--st-*` and `--map-*` tokens with `getComputedStyle(document.documentElement)` and re-read them on theme change. Never hardcode colours.
+- Cleanup on unmount: dispose every geometry, material, texture and render target, call `renderer.dispose()`, cancel animation frames, and remove listeners and ResizeObservers.
+- Layout: full-bleed viewport, with no outer card wrapper or framed box around the canvas.
+- Keep semantic zoom (country → governorate → neighbourhood → house), the breadcrumb, `NodeHoverCard`, house click → `HouseDrawer`, Esc to go up, the list view and `prefers-reduced-motion` working together.

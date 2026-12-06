@@ -27,6 +27,7 @@ import type {
   EcoTipId,
   FaultScenarioId,
   GridNode,
+  DatasetInfo,
   GridSnapshot,
   HouseId,
   HouseNode,
@@ -95,7 +96,7 @@ import {
   type MeterCondition,
 } from './mock/energyModel';
 import { buildPipelineRun, findScenario, SCENARIOS } from './mock/narratives';
-import { clamp, noise, noiseBetween, round } from './mock/random';
+import { clamp, DEMO_SEED, noise, noiseBetween, round } from './mock/random';
 import {
   CAPACITY_KW_PER_HOUSE,
   COUNTRY_ID,
@@ -117,6 +118,9 @@ import {
 
 const ACTIVE_STATUSES: readonly IncidentStatus[] = ['awaiting_decision', 'approved', 'dispatched'];
 const MEASURED_WINDOW_DAYS = 90;
+
+/** Every snapshot this adapter serves is the deterministic frontend demo seed. */
+const DEMO_DATASET: DatasetInfo = { origin: 'demo_seed', seed: DEMO_SEED, version: 'demo-2026.12-tn24' };
 
 function data(): DemoDataState {
   return useDemoStore.getState().data;
@@ -238,6 +242,9 @@ function buildHouseNode(house: HouseDef, nowMs: number, condition: HouseConditio
     isProsumer: house.isProsumer,
     installedPvKwp: house.installedPvKwp,
     activeIncidentId: condition?.incidentId ?? null,
+    geo: { lng: house.lot[0], lat: house.lot[1], placement: 'illustrative' },
+    loadClass: house.loadClass,
+    block: house.block,
     telemetry: silent
       ? {
           meterId: house.meterId,
@@ -313,30 +320,53 @@ function buildSnapshot(nowMs: number): GridSnapshot {
 
   for (const neighborhood of NEIGHBORHOODS) {
     const defs = housesUnder(neighborhood.id);
-    nodes[neighborhood.id] = rollUp(
-      neighborhood.id,
-      'neighborhood',
-      neighborhood.name,
-      neighborhood.regionId,
-      defs.map((def) => def.id),
-      collect(defs),
-      nowMs,
-    );
+    const region = REGION_BY_ID.get(neighborhood.regionId);
+    nodes[neighborhood.id] = {
+      ...rollUp(
+        neighborhood.id,
+        'neighborhood',
+        neighborhood.name,
+        neighborhood.regionId,
+        defs.map((def) => def.id),
+        collect(defs),
+        nowMs,
+      ),
+      geo: { lng: neighborhood.hub[0], lat: neighborhood.hub[1], placement: 'approximate' },
+      ...(region === undefined
+        ? {}
+        : {
+            feeder: {
+              substationName: region.substationName,
+              substationGeo: { lng: region.substation[0], lat: region.substation[1], placement: 'approximate' },
+              feederId: neighborhood.feederId,
+            },
+          }),
+    };
   }
   for (const region of REGIONS) {
-    nodes[region.id] = rollUp(
-      region.id,
-      'region',
-      region.name,
-      COUNTRY_ID,
-      NEIGHBORHOODS.filter((n) => n.regionId === region.id).map((n) => n.id),
-      collect(housesUnder(region.id)),
-      nowMs,
-    );
+    nodes[region.id] = {
+      ...rollUp(
+        region.id,
+        'region',
+        region.name,
+        COUNTRY_ID,
+        NEIGHBORHOODS.filter((n) => n.regionId === region.id).map((n) => n.id),
+        collect(housesUnder(region.id)),
+        nowMs,
+      ),
+      geo: { lng: region.substation[0], lat: region.substation[1], placement: 'approximate' },
+      isoCode: region.iso,
+      energyProfile: region.profile,
+      feeder: {
+        substationName: region.substationName,
+        substationGeo: { lng: region.substation[0], lat: region.substation[1], placement: 'approximate' },
+        feederId: `${region.iso.replace('TN-', 'S')}-00`,
+      },
+    };
   }
   nodes[COUNTRY_ID] = rollUp(COUNTRY_ID, 'country', 'Tunisia', null, REGIONS.map((r) => r.id), collect(HOUSES), nowMs);
 
-  const snapshot: GridSnapshot = { generatedAt: iso(nowMs), rootId: COUNTRY_ID, nodes };
+  const snapshot: GridSnapshot = { generatedAt: iso(nowMs), rootId: COUNTRY_ID, nodes, dataset: DEMO_DATASET };
   snapshotCache = { key, incidents, snapshot };
   return snapshot;
 }
@@ -586,7 +616,7 @@ function solarEstimate(house: HouseDef, input: SolarAdvisorInput, nowMs: number)
   for (let month = 0; month < 12; month += 1) {
     const days = daysInMonth(year, month);
     const shape = spreadShape(pvShapeForMonth(month), orientation.spread);
-    const dailyYield = capacityKwp * pvYieldForMonth(month) * 0.92 * 0.885 * orientation.yield;
+    const dailyYield = capacityKwp * pvYieldForMonth(month) * house.pvYieldFactor * 0.92 * 0.885 * orientation.yield;
     // The weather run twice: the first settles the battery's charge, the second is counted.
     const weight = days / WEATHER_PATTERN.length;
     let soc = 0;

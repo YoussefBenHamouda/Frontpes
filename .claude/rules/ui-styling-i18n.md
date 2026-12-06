@@ -14,6 +14,7 @@ paths:
 - Zero hex, rgb or hsl literals in `.tsx`/`.ts`. Status tones come from `src/components/ui/tones.ts`.
 - Every new token gets a Light (`:root`) and Dark (`.dark`) value; check both themes.
 - Reuse existing primitives (`components/ui/*` Button, Card, Badges, Form, Feedback, Overlays; `chartKit.tsx` for charts) before creating new ones.
+- Anti-boxiness and natural layout: do not wrap every metric, chart or section in a bordered rectangular card, and never nest boxes inside boxes. Prefer open canvas layouts with generous whitespace, subtle tonal surface shifts and thin hairline dividers. Reserve a bordered `Card` for a self-contained, interactive unit.
 - Node state is never shown by colour alone: pair it with an icon and a text label.
 - Numbers (kW, kWh, %, counts, timestamps) use tabular numerals; motion respects `prefers-reduced-motion`; touch targets are at least 44px on mobile; no horizontal overflow at 390px.
 - All UI strings go through `useT()` from `src/i18n/useT.ts`. Add each key to both `en` and `fr` in `translations.ts` (`fr` is typed `Record<TranslationKey, string>`, so a missing key fails typecheck). No inline strings and no local translation helpers.

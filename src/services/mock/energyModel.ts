@@ -110,20 +110,51 @@ export interface HourFlows {
   readonly exportKwh: number;
 }
 
+interface HourContext {
+  readonly p: LocalParts;
+  readonly day: string;
+  readonly clearness: number;
+}
+
+/** Calendar and weather of one hour, shared by every house (memoised: grid-wide series reuse it). */
+const hourContextCache = new Map<number, HourContext>();
+
+function hourContext(hourStartMs: number): HourContext {
+  const cached = hourContextCache.get(hourStartMs);
+  if (cached !== undefined) return cached;
+  const day = dayKey(hourStartMs);
+  const context: HourContext = { p: localParts(hourStartMs), day, clearness: noiseBetween(0.72, 1.05, 'clouds', day) };
+  if (hourContextCache.size > 20_000) hourContextCache.clear();
+  hourContextCache.set(hourStartMs, context);
+  return context;
+}
+
+const dayMoodCache = new Map<number, number>();
+
+/** Day-to-day variation of one household (memoised per house and local day). */
+function houseDayMood(house: HouseDef, hourStartMs: number, day: string): number {
+  const key = house.index * 1_000_000 + Math.floor((hourStartMs + TUNIS_OFFSET_MS) / DAY_MS);
+  const cached = dayMoodCache.get(key);
+  if (cached !== undefined) return cached;
+  const mood = noiseBetween(0.9, 1.1, 'day-mood', house.index, day);
+  if (dayMoodCache.size > 200_000) dayMoodCache.clear();
+  dayMoodCache.set(key, mood);
+  return mood;
+}
+
 export function houseHourFlows(house: HouseDef, hourStartMs: number): HourFlows {
-  const p = localParts(hourStartMs);
+  const { p, day, clearness } = hourContext(hourStartMs);
   const profile = DAILY_PROFILE_KWH[p.hour] ?? 0.5;
   const seasonal = SEASONAL_DEMAND[p.month] ?? 1;
   const jitter = noiseBetween(0.82, 1.18, 'demand', house.index, hourStartMs);
-  const dayMood = noiseBetween(0.9, 1.1, 'day-mood', house.index, dayKey(hourStartMs));
+  const dayMood = houseDayMood(house, hourStartMs, day);
   const demandKwh = profile * seasonal * house.demandScale * jitter * dayMood * demandGrowth(p.year);
 
   const kwp = pvActiveKwp(house, p.year);
   let pvKwh = 0;
   if (kwp > 0) {
     const shape = PV_SHAPE_BY_MONTH[p.month]?.[p.hour] ?? 0;
-    const clearness = noiseBetween(0.72, 1.05, 'clouds', dayKey(hourStartMs));
-    pvKwh = kwp * (PV_YIELD_KWH_PER_KWP_DAY[p.month] ?? 4.5) * 0.92 * shape * clearness;
+    pvKwh = kwp * (PV_YIELD_KWH_PER_KWP_DAY[p.month] ?? 4.5) * house.pvYieldFactor * 0.92 * shape * clearness;
   }
 
   const selfUsed = Math.min(demandKwh, pvKwh);
@@ -165,7 +196,7 @@ export function houseMonthFlows(house: HouseDef, year: number, month: number): H
   const days = daysInMonth(year, month);
   const seasonal = SEASONAL_DEMAND[month] ?? 1;
   const kwp = pvActiveKwp(house, year);
-  const yieldDay = (PV_YIELD_KWH_PER_KWP_DAY[month] ?? 4.5) * 0.92 * 0.885;
+  const yieldDay = (PV_YIELD_KWH_PER_KWP_DAY[month] ?? 4.5) * house.pvYieldFactor * 0.92 * 0.885;
   let demandKwh = 0;
   let pvKwh = 0;
   let importKwh = 0;

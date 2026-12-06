@@ -17,7 +17,7 @@ import { createBaselineData, type DemoDataState } from '@/services/mock/baseline
 
 export const STORE_PERSIST_NAME = 'steg-energymind-demo';
 /** v2: incident narratives say "House 3" instead of internal ids; older saved data is rebuilt (theme + language kept). */
-export const STORE_SCHEMA_VERSION = 2;
+export const STORE_SCHEMA_VERSION = 3;
 
 export const DEFAULT_PREFERENCES: UiPreferences = { theme: 'light', language: 'en' };
 

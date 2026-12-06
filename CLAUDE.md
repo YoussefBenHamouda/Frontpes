@@ -6,7 +6,8 @@ Frontend-only smart-grid demo for STEG (Tunisia): 3 roles (Client, Shift Supervi
 - React 18 + TypeScript ~5.8 (`strict`, `noUncheckedIndexedAccess`, no `any`), Vite 6, path alias `@` → `src/`.
 - Tailwind CSS v4 via `@tailwindcss/vite`; tokens live in `@theme` inside `src/index.css` (no `tailwind.config.*`).
 - Zustand 5 stores, Recharts 2 via `src/components/charts/chartKit.tsx`, lucide-react icons.
-- Supervisor Grid Map: MapLibre GL 5 3D semantic-zoom map of Tunisia's 24 governorates (own lazy chunk).
+- Supervisor Grid Map: custom, isolated Three.js (`three`) sculptural map of Tunisia only, with no external basemap, tiles or neighbouring countries, in its own lazy chunk. (Stage 2 migrates it from the legacy MapLibre map.)
+- Demo seed data: rich, deterministic data for all 24 governorates lives only in `src/services/mock/**` and `mockAdapter.ts`, never hardcoded in UI components, so that `futureApiAdapter.ts` stays a clean swap for the real backend.
 - Client Green Advisor: custom panel count, wattage, roof orientation and 0–30 kWh battery, live `IsoHouse` SVG.
 - Custom EN/FR i18n (`useT()`), custom hash router, Light/Dark theme.
 

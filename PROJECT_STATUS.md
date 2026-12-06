@@ -237,7 +237,16 @@ Approved plan: Phase 1 Global + Login, Phase 2 Client portal, Phase 3 Supervisor
 - **Known limit:** with large systems (e.g. 18 × 550 W + 22 kWh) the evening coverage can read 100 %, because long cloudy periods are not modelled. The weather assumption says so instead of capping the number.
 - Checks: EN light desktop, FR dark 390px phone (no horizontal overflow), 24 panels + 30 kWh midday and evening scenes, 0 panels, ClientHome house still renders, no console errors. `npm run typecheck` 0 errors; `npm run build` passes.
 
+### Upgrade Stage 1 — Config rules and full demo data (done, awaiting review)
+
+- **Rules:** `CLAUDE.md` now describes the isolated Three.js map target and the rule that seed data lives only in the mock layer. `.claude/rules/3d-grid-map.md` is rewritten for Three.js (lazy `three`, Tunisia-only simplified geometry, full disposal, `getComputedStyle` colours, full-bleed). `ui-styling-i18n.md` gains the anti-boxiness rule.
+- **Topology (`mock/regions.ts`, `mock/topology.ts`):** all 24 governorates with ISO code, energy profile (urban/commercial, industrial/port, solar/prosumer, agricultural/residential), named substation, and 70 real delegations or districts. There are 560 houses (169 prosumer, 94 high-load) on illustrative street blocks. Coordinates were checked point-in-polygon against the governorate outlines (0 misses). `house_01`–`house_64` and the 8 original neighbourhoods are unchanged.
+- **Model:** a regional PV yield factor (0.95 north-west to 1.13 Tataouine) feeds hourly flows, monthly flows and `solarEstimate`. The client house factor is 1.0, so its figures are unchanged. Shared hour context and per-day mood are memoised; the country 30-day capacity series takes about 0.35 s.
+- **Types (optional, backend-safe):** `NodeGeo`, `StreetBlockRef`, `FeederInfo`, `HouseLoadClass`, `RegionEnergyProfile`, `DatasetInfo`. Snapshot nodes carry `geo` / `block` / `loadClass` / `feeder` / `isoCode` / `energyProfile`, and the snapshot carries `dataset: { origin: 'demo_seed' }`.
+- **Baseline:** 26 incidents across 20 governorates at every status, 3 client requests for `house_03` (REQ-1002, 1004, 1007) and 28 audit entries. `STORE_SCHEMA_VERSION` is 3, so the new baseline loads (theme and language are kept).
+- **Not changed:** the MapLibre map still only draws Ariana, Tunis and Sousse hubs. Stage 2 wires the rest from `node.geo`. There are no new UI strings, so EN/FR parity is unchanged.
+
 ### Next steps
 
-- Review the Advisor; then the v4 work is ready to commit.
+- Stage 2: replace MapLibre with the Three.js map driven by `node.geo` / `node.block`.
 

@@ -4,8 +4,8 @@
  * `--map-*` surfaces) and re-read when the theme class changes. Nothing is
  * hardcoded here.
  */
-import type { NodeState } from '@/types';
-import { NODE_STATES } from '@/types';
+import type { NodeState, TierStatus } from '@/types';
+import { NODE_STATES, TIER_STATUSES } from '@/types';
 
 const STATE_TOKEN: Readonly<Record<NodeState, string>> = {
   normal: 'normal',
@@ -20,6 +20,8 @@ export interface MapPalette {
   readonly dark: boolean;
   /** Body colour per state (prosumer uses its forest stroke: mint is for badge fills only). */
   readonly state: Readonly<Record<NodeState, string>>;
+  /** Territory surface colour per operational status (red / amber / green + legacy / unconnected). */
+  readonly tier: Readonly<Record<TierStatus, string>>;
   readonly land: string;
   readonly landEdge: string;
   readonly dim: string;
@@ -72,6 +74,7 @@ export function readMapPalette(): MapPalette {
   return {
     dark: document.documentElement.classList.contains('dark'),
     state,
+    tier: Object.fromEntries(TIER_STATUSES.map((status) => [status, token(`--map-tier-${status}`)])) as Record<TierStatus, string>,
     land: token('--map-land'),
     landEdge: token('--map-land-edge'),
     dim: token('--map-dim'),

@@ -31,6 +31,8 @@ export interface GovernorateShape {
   readonly label: XZ;
   /** Outer rings in world space, counter-clockwise in lng/lat. */
   readonly rings: readonly (readonly XZ[])[];
+  /** Largest ring by area (mainland body): label pole, delegation partition. */
+  readonly main: readonly XZ[];
   /** Bounding radius (km) around the label point, for camera framing. */
   readonly radiusKm: number;
 }
@@ -101,6 +103,30 @@ export function poleOfInaccessibility(ring: readonly XZ[]): XZ {
   return best;
 }
 
+function ringAreaAbs(ring: readonly XZ[]): number {
+  let sum = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const p = ring[i];
+    const q = ring[j];
+    if (p !== undefined && q !== undefined) sum += q[0] * p[1] - p[0] * q[1];
+  }
+  return Math.abs(sum / 2);
+}
+
+/** Largest ring by area (not by vertex count: a jagged islet can have more vertices than the mainland). */
+export function largestRing(rings: readonly (readonly XZ[])[]): readonly XZ[] {
+  let best: readonly XZ[] = rings[0] ?? [];
+  let bestArea = -1;
+  for (const ring of rings) {
+    const area = ringAreaAbs(ring);
+    if (area > bestArea) {
+      bestArea = area;
+      best = ring;
+    }
+  }
+  return best;
+}
+
 function parse(raw: { readonly governorates: readonly RawGovernorate[] }): readonly GovernorateShape[] {
   const shapes: GovernorateShape[] = [];
   for (const gov of raw.governorates) {
@@ -116,11 +142,11 @@ function parse(raw: { readonly governorates: readonly RawGovernorate[] }): reado
         return point;
       }),
     );
-    const main = rings.reduce<readonly XZ[]>((a, b) => (b.length > a.length ? b : a), rings[0] ?? []);
+    const main = largestRing(rings);
     const pole = main.length > 2 ? poleOfInaccessibility(main) : label;
     radius = 1;
     for (const ring of rings) for (const point of ring) radius = Math.max(radius, Math.hypot(point[0] - pole[0], point[1] - pole[1]));
-    shapes.push({ iso: gov.iso, key, label: pole, rings, radiusKm: radius });
+    shapes.push({ iso: gov.iso, key, label: pole, rings, main, radiusKm: radius });
   }
   return shapes;
 }

@@ -3,16 +3,19 @@
  * Tunisia only (no basemap, no tiles, no neighbouring countries), driven by a
  * single five-level ladder.
  * ---------------------------------------------------------------------------
- *   L1 National   24 bevelled governorate plateaus on a dark recessed plinth (no
- *                 border ribbons), each of the 7 STEG dispatch regions with its own
- *                 quiet tonal accent; arched 400 / 225 kV backbone with flow pulses;
- *                 Algeria / Libya interconnection markers; quiet sea framing.
- *                 Hovering a region lifts its governorates and lights its links.
- *   L2 Regional   the active region lifts and sharpens, the other six recede into
- *                 matte context; Postes Sources (HTB/HTA) and the region's 150 / 90 kV
- *                 (and through) links fade in with pulses.
- *   L3–L4         delegation and sector tiles (tierLayer.ts).
+ *   L1 National   7 bevelled dispatch-region slabs (governorates merged by
+ *                 regionUnion.ts: no internal seam) on a dark recessed plinth, no border
+ *                 ribbons, each coloured by its rolled-up status; arched 400 / 225 kV
+ *                 backbone with flow pulses; Algeria / Libya interconnection markers.
+ *                 Hovering a region lifts its slab and lights its links.
+ *   L2 Regional   progressive split: only the active region opens into its governorate
+ *                 plateaus (status colours); the other six stay unified and dimmed.
+ *                 Postes Sources (HTB/HTA) and 150 / 90 kV links fade in with pulses.
+ *   L3–L4         only the active governorate / delegation splits into delegation /
+ *                 sector sub-plateaus (tierLayer.ts).
  *   L5 Street     the sector diorama (streetDiorama.ts).
+ * Surface colours follow the status chart (--map-tier-*): red critical, amber warning,
+ * green nominal, muted legacy / unconnected (src/lib/tierStatus.ts roll-up).
  * Every ladder change is a flight (cameraFlight.ts) from the live camera pose:
  * labels fade out (0–25 %), geometry and colours morph (25–75 %), new labels
  * fade in (75–100 %). Async levels wait for their data so the arrival pose is
@@ -66,13 +69,15 @@ import {
   type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { AreaNode, DelegationDetail, GovernorateDetail, GridSnapshot, NationalOverview, NodeId, NodeState, SectorStreetView, TransmissionKv } from '@/types';
+import type { AreaNode, DelegationDetail, GovernorateDetail, GridSnapshot, NationalOverview, NodeId, NodeState, SectorStreetView, TierStatus, TransmissionKv } from '@/types';
 import { DISPATCH_REGION_IDS, NODE_STATES } from '@/types';
+import { rollUpTierStatus, tierStatusOfNodeState, worstTierStatus } from '@/lib/tierStatus';
 import { CameraFlight, phasesAt, type CameraPose, type MutablePose } from './cameraFlight';
-import { groupLabelPoint, ringBounds, ringCentroid } from './tierGeo';
+import { ringBounds, ringCentroid } from './tierGeo';
+import { unionRings } from './regionUnion';
 import { TierLayer, type TierFlowTone } from './tierLayer';
 import { StreetDiorama, type DioramaTone } from './streetDiorama';
-import { COUNTRY_BOUNDS, GOVERNORATES, governorateAt, project, type XZ } from './mapGeo';
+import { COUNTRY_BOUNDS, GOVERNORATES, governorateAt, poleOfInaccessibility, project, type XZ } from './mapGeo';
 import { TIER_ROOT, type TierLevel, type TierState, type TierTarget } from './mapMeta';
 import type { MapPalette } from './mapTheme';
 
@@ -236,6 +241,17 @@ interface RegionInfo {
   readonly stress: FlowTone;
 }
 
+/** One merged dispatch-region slab (L1 context, dimmed context at L2+). */
+interface RegionSlab {
+  readonly mesh: Mesh<ExtrudeGeometry, MeshStandardMaterial[]>;
+  readonly zone: number;
+  /** Pole of inaccessibility of the largest merged polygon: label anchor. */
+  readonly label: XZ;
+  readonly goal: { top: Color; side: Color };
+  readonly from: { top: Color; side: Color };
+  readonly lift: Spring;
+}
+
 interface TierLabelEntry {
   readonly el: HTMLElement;
   readonly kind: 'dispatch' | 'governorate' | 'delegation' | 'sector' | 'poste' | 'building';
@@ -273,6 +289,32 @@ const tmpPos = new Vector3();
 const tmpScale = new Vector3();
 const tmpColor = new Color();
 const UP = new Vector3(0, 1, 0);
+
+/** Shape in the extrusion plane (x, -z), optionally scaled about `about` (micro-inset). */
+function ringShape(ring: readonly XZ[], about: XZ | null, scale: number): Shape {
+  const shape = new Shape();
+  ring.forEach(([x, z], i) => {
+    const px = about === null ? x : about[0] + (x - about[0]) * scale;
+    const pz = about === null ? z : about[1] + (z - about[1]) * scale;
+    if (i === 0) shape.moveTo(px, -pz);
+    else shape.lineTo(px, -pz);
+  });
+  shape.closePath();
+  return shape;
+}
+
+/** Bevelled plateau: inset caps, crisp recessed seam where neighbours meet. */
+function plateauGeometry(shapes: Shape[], radiusKm: number): ExtrudeGeometry {
+  const bevel = Math.min(0.4, radiusKm * PLATEAU_INSET_GAP * 0.45);
+  const geometry = new ExtrudeGeometry(shapes, { depth: 1 - 2 * BEVEL_V, bevelEnabled: true, bevelThickness: BEVEL_V, bevelSize: bevel, bevelOffset: 0, bevelSegments: 2, curveSegments: 1 });
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, BEVEL_V, 0);
+  return geometry;
+}
+
+/** Surface mix of the status colour into the land tone (sculpted, yet unmistakably the chart colour). */
+const STATUS_TOP = 0.8;
+const STATUS_SIDE = 0.45;
 
 function nodeXZ(node: { readonly geo?: { readonly lng: number; readonly lat: number } }): XZ | undefined {
   return node.geo === undefined ? undefined : project(node.geo.lng, node.geo.lat);
@@ -346,7 +388,13 @@ export class GridScene {
   private regionByGov = new Map<number, RegionInfo>();
   private dispatchGovs = new Map<string, number[]>();
   private govDispatch: number[] = GOVERNORATES.map(() => -1);
-  private dispatchAnchors = new Map<string, { x: number; z: number; gov: number }>();
+  private dispatchAnchors = new Map<string, { x: number; z: number; zone: number }>();
+  private regionSlabs: RegionSlab[] = [];
+  /** Effective status per governorate (tier roll-up, worsened by a live snapshot alert). */
+  private govStatus: TierStatus[] = GOVERNORATES.map(() => 'nominal');
+  private zoneStatus: TierStatus[] = DISPATCH_REGION_IDS.map(() => 'nominal');
+  /** Dispatch index whose governorates are currently drawn split (-1: none); swaps mid-morph. */
+  private shownSplit = -1;
 
   /* Level layers. */
   private national: Fader | null = null;
@@ -518,26 +566,11 @@ export class GridScene {
   /* ------------------------------------------------------------- Relief */
   private buildRelief() {
     const plinthShapes: Shape[] = [];
-    const toShape = (ring: readonly XZ[], about: XZ | null, scale: number) => {
-      const shape = new Shape();
-      ring.forEach(([x, z], i) => {
-        const px = about === null ? x : about[0] + (x - about[0]) * scale;
-        const pz = about === null ? z : about[1] + (z - about[1]) * scale;
-        if (i === 0) shape.moveTo(px, -pz);
-        else shape.lineTo(px, -pz);
-      });
-      shape.closePath();
-      return shape;
-    };
     GOVERNORATES.forEach((gov, index) => {
-      plinthShapes.push(...gov.rings.map((ring) => toShape(ring, null, 1)));
-      // Micro-inset + bevelled top: the dark channel between neighbours marks every border.
-      const main = gov.rings.reduce<readonly XZ[]>((a, b) => (b.length > a.length ? b : a), gov.rings[0] ?? []);
-      const shapes = gov.rings.map((ring) => toShape(ring, ring === main ? gov.label : ringCentroid(ring), PLATEAU_INSET));
-      const bevel = Math.min(0.4, gov.radiusKm * PLATEAU_INSET_GAP * 0.45);
-      const geometry = new ExtrudeGeometry(shapes, { depth: 1 - 2 * BEVEL_V, bevelEnabled: true, bevelThickness: BEVEL_V, bevelSize: bevel, bevelOffset: 0, bevelSegments: 2, curveSegments: 1 });
-      geometry.rotateX(-Math.PI / 2);
-      geometry.translate(0, BEVEL_V, 0);
+      plinthShapes.push(...gov.rings.map((ring) => ringShape(ring, null, 1)));
+      // Micro-inset + bevelled top: the dark channel between split neighbours marks the border.
+      const shapes = gov.rings.map((ring) => ringShape(ring, ring === gov.main ? gov.label : ringCentroid(ring), PLATEAU_INSET));
+      const geometry = plateauGeometry(shapes, gov.radiusKm);
       const mesh = new Mesh(geometry, [new MeshStandardMaterial({ roughness: 0.86, metalness: 0.02 }), new MeshStandardMaterial({ roughness: 0.7, metalness: 0.04 })]);
       mesh.scale.y = BASE_HEIGHT;
       mesh.userData = { gov: index };
@@ -614,8 +647,6 @@ export class GridScene {
     this.regions.clear();
     this.regionByGov.clear();
     const regionNodes = Object.values(snapshot.nodes).filter((node): node is AreaNode => node.level === 'region');
-    const maxLoad = Math.max(1, ...regionNodes.map((node) => node.totalLoadKw ?? 0));
-    this.govHeights = GOVERNORATES.map(() => BASE_HEIGHT);
     for (const node of regionNodes) {
       const gov = GOVERNORATES.findIndex((shape) => shape.iso === node.isoCode);
       const shape = GOVERNORATES[gov];
@@ -624,10 +655,22 @@ export class GridScene {
       const info: RegionInfo = { node, gov, center: shape.label, station: station ?? shape.label, stress: stressOf(node) };
       this.regions.set(node.id, info);
       this.regionByGov.set(gov, info);
-      this.govHeights[gov] = BASE_HEIGHT + LOAD_HEIGHT * Math.sqrt((node.totalLoadKw ?? 0) / maxLoad);
     }
-    this.govMeshes.forEach((mesh, i) => (mesh.scale.y = this.govHeights[i] ?? BASE_HEIGHT));
     this.rebuildDispatch();
+    // One height per dispatch region (its total load): split governorates sit exactly flush with the
+    // slab they came from, so the progressive split never pops. Governorates outside any region
+    // (overview not loaded yet) scale on their own load.
+    const loadOf = (gov: number) => this.regionByGov.get(gov)?.node.totalLoadKw ?? 0;
+    const zoneLoad = DISPATCH_REGION_IDS.map((id) => (this.dispatchGovs.get(id) ?? []).reduce((sum, g) => sum + loadOf(g), 0));
+    const maxZone = Math.max(1, ...zoneLoad);
+    const maxGov = Math.max(1, ...GOVERNORATES.map((_, g) => loadOf(g)));
+    this.govHeights = GOVERNORATES.map((_, g) => {
+      const zone = this.govDispatch[g] ?? -1;
+      return BASE_HEIGHT + LOAD_HEIGHT * Math.sqrt(zone === -1 ? loadOf(g) / maxGov : (zoneLoad[zone] ?? 0) / maxZone);
+    });
+    this.govMeshes.forEach((mesh, i) => (mesh.scale.y = this.govHeights[i] ?? BASE_HEIGHT));
+    this.computeStatuses();
+    this.buildRegionSlabs();
     this.buildNational();
     this.regionalId = null;
     this.syncRegional();
@@ -653,24 +696,86 @@ export class GridScene {
       const govs = zone.governorateIds.map((id) => this.regions.get(id)?.gov).filter((g): g is number => g !== undefined);
       this.dispatchGovs.set(zone.id, govs);
       for (const g of govs) this.govDispatch[g] = index;
-      const members = govs.flatMap((g) => {
-        const shape = GOVERNORATES[g];
-        return shape === undefined ? [] : [shape];
-      });
-      if (members.length === 0) continue;
-      const [x, z] = groupLabelPoint(members);
-      const at = governorateAt(x, z);
-      this.dispatchAnchors.set(zone.id, { x, z, gov: at === undefined ? (govs[0] ?? 0) : GOVERNORATES.indexOf(at) });
     }
+  }
+
+  /**
+   * Effective statuses: each governorate takes the worse of its tier roll-up (overview) and its live
+   * snapshot alert (incidents, scenarios); each region rolls up its governorates with the same rule
+   * the data uses (src/lib/tierStatus.ts), so colours and statuses agree.
+   */
+  private computeStatuses() {
+    const tierOf = new Map<NodeId, TierStatus>();
+    for (const zone of this.overview?.dispatchRegions ?? []) for (const [id, status] of Object.entries(zone.governorateStatus)) tierOf.set(id, status);
+    this.govStatus = GOVERNORATES.map((_, g) => {
+      const region = this.regionByGov.get(g);
+      if (region === undefined) return 'nominal';
+      return worstTierStatus(tierOf.get(region.node.id) ?? 'nominal', tierStatusOfNodeState(region.node.state));
+    });
+    this.zoneStatus = DISPATCH_REGION_IDS.map((id) => rollUpTierStatus((this.dispatchGovs.get(id) ?? []).map((g) => this.govStatus[g] ?? 'nominal')));
+  }
+
+  /** L1: one seamless bevelled slab per dispatch region (governorate polygons merged, no internal seam). */
+  private buildRegionSlabs() {
+    for (const slab of this.regionSlabs) {
+      this.relief.remove(slab.mesh);
+      slab.mesh.geometry.dispose();
+      for (const material of slab.mesh.material) material.dispose();
+    }
+    this.regionSlabs = [];
+    this.dispatchAnchors.clear();
+    DISPATCH_REGION_IDS.forEach((id, zone) => {
+      const govs = this.dispatchGovs.get(id) ?? [];
+      if (govs.length === 0) return;
+      const rings = unionRings(govs.map((g) => GOVERNORATES[g]?.rings ?? []));
+      const main = rings[0];
+      if (main === undefined) return;
+      const label = poleOfInaccessibility(main);
+      let radius = 1;
+      for (const [x, z] of main) radius = Math.max(radius, Math.hypot(x - label[0], z - label[1]));
+      const shapes = rings.map((ring) => ringShape(ring, ring === main ? label : ringCentroid(ring), PLATEAU_INSET));
+      const mesh = new Mesh(plateauGeometry(shapes, radius), [new MeshStandardMaterial({ roughness: 0.86, metalness: 0.02 }), new MeshStandardMaterial({ roughness: 0.7, metalness: 0.04 })]);
+      const first = govs[0] ?? 0;
+      mesh.scale.y = this.govHeights[first] ?? BASE_HEIGHT;
+      mesh.userData = { zone };
+      this.relief.add(mesh);
+      this.regionSlabs.push({ mesh, zone, label, goal: { top: new Color(), side: new Color() }, from: { top: new Color(), side: new Color() }, lift: new Spring(0) });
+      this.dispatchAnchors.set(id, { x: label[0], z: label[1], zone });
+    });
+    this.shownSplit = this.splitTarget();
+    this.applySplit();
+  }
+
+  /** Dispatch index whose governorates the current level shows split (L2 active region, L3+ the focus's region). */
+  private splitTarget(): number {
+    if (this.tier.level === 1) return -1;
+    if (this.tier.level === 2) return this.tier.dispatchId === null ? -1 : DISPATCH_REGION_IDS.indexOf(this.tier.dispatchId);
+    return this.govDispatch[this.govIndexOfRegion(this.tier.governorateId)] ?? -1;
+  }
+
+  /** Swaps slab ↔ governorate plateaus (same height and footprint, so the swap is seamless). */
+  private applySplit() {
+    const hasSlab = new Set(this.regionSlabs.map((slab) => slab.zone));
+    this.govMeshes.forEach((mesh, g) => {
+      const zone = this.govDispatch[g] ?? -1;
+      mesh.visible = zone === -1 || !hasSlab.has(zone) || zone === this.shownSplit;
+    });
+    for (const slab of this.regionSlabs) slab.mesh.visible = slab.zone !== this.shownSplit;
+  }
+
+  private slabOf(zone: number): RegionSlab | undefined {
+    return this.regionSlabs.find((slab) => slab.zone === zone);
   }
 
   private topOf(gov: number): number {
     return this.govHeights[gov] ?? BASE_HEIGHT;
   }
 
-  /** Plateau top including the live hover / active lift. */
+  /** Plateau top including the live hover / active lift (of the slab when the region is merged). */
   private liftedTop(gov: number): number {
-    return this.topOf(gov) + (this.govMeshes[gov]?.position.y ?? 0);
+    const mesh = this.govMeshes[gov];
+    const lift = mesh === undefined || mesh.visible ? (mesh?.position.y ?? 0) : (this.slabOf(this.govDispatch[gov] ?? -1)?.mesh.position.y ?? 0);
+    return this.topOf(gov) + lift;
   }
 
   private zoneIdOf(gov: number): string | null {
@@ -940,7 +1045,20 @@ export class GridScene {
     return NODE_STATES.some((s) => this.stateFilter?.has(s) === true && region.node.stateCounts[s] > 0);
   }
 
-  /** Goal colours per governorate for the current level; blended in by the flight morph (or damped at rest). */
+  private zonePassesFilter(zone: number): boolean {
+    if (this.stateFilter === null) return true;
+    return (this.dispatchGovs.get(DISPATCH_REGION_IDS[zone] ?? '') ?? []).some((g) => this.passesFilter(this.regionByGov.get(g)));
+  }
+
+  /**
+   * Goal colours for the current level (blended in by the flight morph, damped at rest). Every
+   * selectable plateau shows its status colour (--map-tier-*); context recedes into the dim tone
+   * while keeping a trace of its status.
+   *   L1  region slabs: status of the region.
+   *   L2  the active region's governorates: own status; other slabs dimmed.
+   *   L3+ the focus governorate is the dark base under its delegation tiles; its siblings and
+   *       the other slabs are dimmed context.
+   */
   private updateGovGoals(snap = false) {
     const p = this.palette;
     const land = new Color(p.land);
@@ -948,54 +1066,52 @@ export class GridScene {
     const dim = new Color(p.dim);
     const dimEdge = new Color(p.dimEdge);
     const glow = new Color(p.glow);
-    const accent = new Color();
+    const status = new Color();
     const level = this.tier.level;
-    const zoneGovs = level === 2 && this.tier.dispatchId !== null ? new Set(this.dispatchGovs.get(this.tier.dispatchId) ?? []) : null;
+    const activeZone = this.splitTarget();
     const focusGov = level >= 3 ? this.govIndexOfRegion(this.tier.governorateId) : -1;
+    const paint = (goal: { top: Color; side: Color }, tone: TierStatus, role: 'live' | 'context' | 'base', hovered: boolean, passes: boolean) => {
+      status.set(p.tier[tone]);
+      if (role === 'live') {
+        goal.top.copy(land).lerp(status, STATUS_TOP);
+        goal.side.copy(edge).lerp(status, STATUS_SIDE);
+        if (hovered) {
+          goal.top.lerp(glow, 0.14);
+          goal.side.lerp(glow, 0.22);
+        }
+      } else if (role === 'base') {
+        goal.top.copy(edge).lerp(status, 0.18);
+        goal.side.copy(edge).lerp(status, 0.12);
+      } else {
+        goal.top.copy(dim).lerp(status, level === 2 ? 0.24 : 0.14);
+        goal.side.copy(dimEdge);
+      }
+      if (!passes && level <= 2) {
+        goal.top.lerp(dim, 0.75);
+        goal.side.lerp(dimEdge, 0.75);
+      }
+    };
+    for (const slab of this.regionSlabs) {
+      const tone = this.zoneStatus[slab.zone] ?? 'nominal';
+      paint(slab.goal, tone, level === 1 ? 'live' : 'context', level === 1 && slab.zone === this.hoverZone, this.zonePassesFilter(slab.zone));
+      if (snap) {
+        slab.mesh.material[0]?.color.copy(slab.goal.top);
+        slab.mesh.material[1]?.color.copy(slab.goal.side);
+      }
+    }
     this.govMeshes.forEach((_, i) => {
       const goal = this.govGoal[i];
       if (goal === undefined) return;
-      const region = this.regionByGov.get(i);
-      const state = region?.node.state;
       const zone = this.govDispatch[i] ?? -1;
-      accent.set(p.regions[zone] ?? p.land);
-      const top = land.clone();
-      const side = edge.clone();
-      const alert = state !== undefined && ALERT_STATES.has(state) ? new Color(p.state[state]) : null;
-      if (level === 1) {
-        top.lerp(accent, 0.62);
-        side.lerp(accent, 0.38);
-        if (alert !== null) top.lerp(alert, 0.3);
-        if (zone === this.hoverZone && zone !== -1) {
-          top.lerp(glow, 0.12);
-          side.lerp(glow, 0.2);
-        }
-      } else if (level === 2) {
-        if (zoneGovs?.has(i) === true) {
-          top.lerp(accent, 0.48);
-          side.lerp(glow, 0.16);
-          if (alert !== null) top.lerp(alert, 0.3);
-          if (i === this.hoverGov) top.lerp(glow, 0.14);
-        } else {
-          top.copy(dim).lerp(land, 0.06);
-          side.copy(dimEdge);
-        }
-      } else if (i === focusGov) {
-        top.lerp(accent, 0.12);
-        side.lerp(accent, 0.1);
-      } else {
-        top.lerp(dim, 0.8);
-        side.lerp(dimEdge, 0.8);
-      }
-      if (!this.passesFilter(region) && level <= 2) {
-        top.lerp(dim, 0.75);
-        side.lerp(dimEdge, 0.75);
-      }
-      goal.top.copy(top);
-      goal.side.copy(side);
+      const tone = this.govStatus[i] ?? 'nominal';
+      let role: 'live' | 'context' | 'base' = 'context';
+      if (level === 1) role = 'live';
+      else if (level === 2) role = zone === activeZone || zone === -1 ? 'live' : 'context';
+      else if (i === focusGov) role = 'base';
+      paint(goal, tone, role, i === this.hoverGov, this.passesFilter(this.regionByGov.get(i)));
       if (snap) {
-        this.govMeshes[i]?.material[0]?.color.copy(top);
-        this.govMeshes[i]?.material[1]?.color.copy(side);
+        this.govMeshes[i]?.material[0]?.color.copy(goal.top);
+        this.govMeshes[i]?.material[1]?.color.copy(goal.side);
       }
     });
   }
@@ -1075,6 +1191,10 @@ export class GridScene {
       this.govFrom[i]?.top.copy(mesh.material[0]?.color ?? tmpColor);
       this.govFrom[i]?.side.copy(mesh.material[1]?.color ?? tmpColor);
     });
+    for (const slab of this.regionSlabs) {
+      slab.from.top.copy(slab.mesh.material[0]?.color ?? tmpColor);
+      slab.from.side.copy(slab.mesh.material[1]?.color ?? tmpColor);
+    }
     for (const fader of [this.national, this.regional]) if (fader !== null) fader.from = fader.value;
     if (this.national !== null) this.national.goal = this.nationalGoal(state.level);
     this.syncRegional();
@@ -1606,8 +1726,15 @@ export class GridScene {
       const hit = this.tierLayer.pick(this.raycaster, level);
       if (hit !== null || level === 4) return hit;
     }
-    const hit = this.raycaster.intersectObjects(this.govMeshes, false)[0];
-    const gov = (hit?.object.userData as { gov?: number } | undefined)?.gov;
+    // Only what is drawn is pickable: merged slabs, or the governorates of the split region.
+    const visible: Object3D[] = [...this.regionSlabs.map((slab) => slab.mesh), ...this.govMeshes].filter((mesh) => mesh.visible);
+    const hit = this.raycaster.intersectObjects(visible, false)[0];
+    const data = hit?.object.userData as { gov?: number; zone?: number } | undefined;
+    if (data?.zone !== undefined) {
+      const id = DISPATCH_REGION_IDS[data.zone];
+      return id === undefined || (level === 2 && id === this.tier.dispatchId) ? null : { kind: 'dispatch', id };
+    }
+    const gov = data?.gov;
     if (gov === undefined) return null;
     const zone = this.zoneIdOf(gov);
     if (level === 1) return zone === null ? null : { kind: 'dispatch', id: zone };
@@ -1783,8 +1910,29 @@ export class GridScene {
       (this.borderMarkers.material as MeshBasicMaterial).opacity = (this.national?.value ?? 0) * (0.65 + 0.35 * Math.sin(this.time * 2));
     }
 
+    // Progressive split: slabs and governorate plateaus swap at mid-morph (same footprint and height).
+    if (!this.phase.pending && (morph >= 0.5 || settled)) {
+      const target = this.splitTarget();
+      if (target !== this.shownSplit) {
+        this.shownSplit = target;
+        this.applySplit();
+      }
+    }
     // Plateau colours: morph during a flight, damp toward hover goals at rest; lifts are damped.
     const kc = 1 - Math.exp(-dt * 10);
+    for (const slab of this.regionSlabs) {
+      const [top, side] = slab.mesh.material;
+      if (!settled && !this.reducedMotion) {
+        top?.color.copy(slab.from.top).lerp(slab.goal.top, morph);
+        side?.color.copy(slab.from.side).lerp(slab.goal.side, morph);
+      } else {
+        top?.color.lerp(slab.goal.top, kc);
+        side?.color.lerp(slab.goal.side, kc);
+      }
+      slab.lift.goal = level === 1 && slab.zone === this.hoverZone ? HOVER_LIFT : 0;
+      slab.lift.step(dt, this.reducedMotion ? 60 : 7);
+      slab.mesh.position.y = slab.lift.x;
+    }
     const zoneGovs = level === 2 && this.tier.dispatchId !== null ? this.dispatchGovs.get(this.tier.dispatchId) : undefined;
     this.govMeshes.forEach((mesh, i) => {
       const goal = this.govGoal[i];
@@ -1820,9 +1968,11 @@ export class GridScene {
   /** World anchor (the real rendered top face) of a label. */
   private tierAnchor(label: TierLabelEntry, out: Vector3): boolean {
     if (label.kind === 'dispatch') {
+      // Flush on the merged slab's top face, at the pole of its largest polygon.
       const a = this.dispatchAnchors.get(label.id);
-      if (a === undefined) return false;
-      out.set(a.x, this.liftedTop(a.gov) + 0.02, a.z);
+      const slab = a === undefined ? undefined : this.slabOf(a.zone);
+      if (a === undefined || slab === undefined) return false;
+      out.set(a.x, slab.mesh.scale.y + slab.mesh.position.y + 0.02, a.z);
       return true;
     }
     if (label.kind === 'governorate') {
@@ -1877,9 +2027,15 @@ export class GridScene {
       const step = ph + 3;
       const out = ax >= midX ? 1 : -1;
       const side = pw / 2 + 16;
-      const candidates: readonly (readonly [number, number])[] = flush
-        ? [[0, 0], [0, -step], [0, step], [out * side, 0], [out * side, -step], [out * side, step], [-out * side, 0], [0, -2 * step], [0, 2 * step], [out * side, 2 * step], [out * side, -2 * step]]
-        : [[0, 0], [0, -step], [out * side, 0], [0, -2 * step], [-out * side, 0]];
+      // Flush pills sit on their polygon's interior pole; only touching pills get a bounded
+      // micro-nudge (half a pill, then one pill) with a short pin back to the anchor. The 7 L1
+      // region pills may also step sideways so none is lost behind the HUD.
+      const half = step / 2;
+      const candidates: readonly (readonly [number, number])[] = !flush
+        ? [[0, 0], [0, -step], [out * side, 0], [0, -2 * step], [-out * side, 0]]
+        : label.kind === 'dispatch'
+          ? [[0, 0], [0, -half], [0, half], [0, -step], [0, step], [out * side, 0], [-out * side, 0], [out * side, -step], [out * side, step]]
+          : [[0, 0], [0, -half], [0, half], [0, -step], [0, step], [out * side * 0.6, 0], [-out * side * 0.6, 0]];
       let placed: readonly [number, number] | null = null;
       for (const c of candidates) {
         const cx = ax + c[0];

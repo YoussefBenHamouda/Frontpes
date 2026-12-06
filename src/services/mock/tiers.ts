@@ -37,10 +37,14 @@ import type {
   StreetLot,
   StreetSegment,
   TierCounts,
+  TierMetrics,
+  TierStatus,
+  TierStatusCounts,
   TransmissionKv,
   TransmissionLink,
 } from '@/types';
 import { DISPATCH_REGION_IDS } from '@/types';
+import { ALERT_SHARE, OVERLOAD_PCT, STRESS_PCT, rollUpTierStatus } from '@/lib/tierStatus';
 import { noise, noiseBetween, round } from './random';
 import { GOVERNORATE_SEEDS, type GovernorateSeed } from './regions';
 
@@ -503,6 +507,7 @@ function sectorSummary(sector: SectorBase, buildings: readonly StreetBuilding[])
   };
   const pvExportKw = round(buildings.reduce((sum, b) => sum + (b.connectivity === 'smart_ami' ? (b.pvKwp ?? 0) * PV_YIELD[archetype] : 0), 0), 1);
   return {
+    status: sectorStatus(sector.connectivity, buildings, transformer.loadPct),
     id: sector.id,
     name: sector.name,
     delegationId: sector.delegationId,
@@ -514,6 +519,20 @@ function sectorSummary(sector: SectorBase, buildings: readonly StreetBuilding[])
     activeFaults: buildings.filter((b) => STATE_ALERT.has(b.state)).length,
     anchor: sector.anchor,
   };
+}
+
+/**
+ * Leaf status (see src/lib/tierStatus.ts): only smart-metered sectors report telemetry, so legacy
+ * and unconnected sectors keep their no-telemetry tone instead of an invented "nominal".
+ */
+function sectorStatus(connectivity: ConnectivityStatus, buildings: readonly StreetBuilding[], loadPct: number): TierStatus {
+  if (connectivity !== 'smart_ami') return connectivity === 'legacy_electrified' ? 'legacy' : 'unconnected';
+  const metered = Math.max(1, buildings.filter((b) => b.connectivity === 'smart_ami').length);
+  const faults = buildings.filter((b) => b.state === 'confirmed_fault' || b.state === 'power_off').length;
+  const alerts = buildings.filter((b) => STATE_ALERT.has(b.state)).length;
+  if (loadPct >= OVERLOAD_PCT || faults / metered >= ALERT_SHARE) return 'critical';
+  if (loadPct >= STRESS_PCT || faults > 0 || alerts / metered >= ALERT_SHARE) return 'warning';
+  return 'nominal';
 }
 
 function streetViewOf(sectorId: NodeId): SectorStreetView {
@@ -540,8 +559,64 @@ function countsOfDelegations(delegations: readonly DelegationBase[]): TierCounts
   return { delegations: delegations.length, sectors, buildings };
 }
 
-function governorateSummary(seed: GovernorateSeed): GovernorateTierSummary {
+function delegationStatus(base: DelegationBase): TierStatus {
+  return rollUpTierStatus(base.sectorIds.map((id) => streetViewOf(id).sector.status));
+}
+
+/** Share of a post's nameplate used as the loading basis (matches the sector `loadPct` rule). */
+const POST_LOADING_BASIS = 0.92;
+
+function statusCounts(statuses: readonly TierStatus[]): TierStatusCounts {
+  const counts: Record<TierStatus, number> = { critical: 0, warning: 0, nominal: 0, legacy: 0, unconnected: 0 };
+  for (const status of statuses) counts[status] += 1;
+  return counts;
+}
+
+/** Aggregates the street views of the given sectors into one hover-card metrics block. */
+function metricsOfSectors(sectorIds: readonly NodeId[]): TierMetrics {
+  let loadKw = 0;
+  let connectedLoadKw = 0;
+  let pvKw = 0;
+  let pvSites = 0;
+  let incidents = 0;
+  let ratedKva = 0;
+  const byConn: Record<ConnectivityStatus, number> = { smart_ami: 0, legacy_electrified: 0, unconnected: 0 };
+  for (const id of sectorIds) {
+    const view = streetViewOf(id);
+    const sector = view.sector;
+    loadKw += sector.loadKw ?? 0;
+    pvKw += sector.pvExportKw;
+    incidents += sector.activeFaults;
+    if (sector.connectivity !== 'unconnected') {
+      ratedKva += sector.transformer.ratingKva;
+      connectedLoadKw += sector.loadKw ?? 0;
+    }
+    for (const b of view.buildings) {
+      byConn[b.connectivity] += 1;
+      if (b.connectivity === 'smart_ami' && b.pvKwp !== null) pvSites += 1;
+    }
+  }
   return {
+    loadMw: round(loadKw / 1000, 1),
+    pvMw: round(pvKw / 1000, 2),
+    pvSites,
+    activeIncidents: incidents,
+    ratedMva: round(ratedKva / 1000, 1),
+    utilizationPct: ratedKva === 0 ? 0 : Math.min(99, Math.round((connectedLoadKw / (ratedKva * POST_LOADING_BASIS)) * 100)),
+    buildingsByConnectivity: byConn,
+  };
+}
+
+function sectorIdsOfGovernorate(governorateId: NodeId): readonly NodeId[] {
+  return (DELEGATIONS.get(governorateId) ?? []).flatMap((d) => d.sectorIds);
+}
+
+function governorateSummary(seed: GovernorateSeed): GovernorateTierSummary {
+  const delegationStatuses = (DELEGATIONS.get(seed.id) ?? []).map(delegationStatus);
+  return {
+    status: rollUpTierStatus(delegationStatuses),
+    childStatus: statusCounts(delegationStatuses),
+    metrics: metricsOfSectors(sectorIdsOfGovernorate(seed.id)),
     governorateId: seed.id,
     iso: seed.iso,
     name: seed.name,
@@ -561,11 +636,19 @@ export function getNationalOverviewData(): NationalOverview {
   const governorates = GOVERNORATE_SEEDS.map(governorateSummary);
   const dispatchRegions: DispatchRegionSummary[] = DISPATCH_REGION_IDS.map((id) => {
     const members = governorates.filter((g) => g.dispatchRegionId === id);
-    return { id, governorateIds: members.map((g) => g.governorateId), counts: sumCounts(members.map((g) => g.counts)), loadMw: round(members.reduce((sum, g) => sum + g.loadMw, 0), 1) };
+    return {
+      id,
+      metrics: metricsOfSectors(members.flatMap((g) => sectorIdsOfGovernorate(g.governorateId))),
+      governorateIds: members.map((g) => g.governorateId),
+      counts: sumCounts(members.map((g) => g.counts)),
+      loadMw: round(members.reduce((sum, g) => sum + g.loadMw, 0), 1),
+      status: rollUpTierStatus(members.map((g) => g.status)),
+      governorateStatus: Object.fromEntries(members.map((g) => [g.governorateId, g.status])),
+    };
   });
   const transmission: TransmissionLink[] = LINK_PAIRS.map(([from, to, kv]) => ({ id: `tl_${from}_${to}`, fromGovernorateId: from, toGovernorateId: to, voltageKv: kv }));
   const crossBorder: CrossBorderTie[] = BORDER_TIES.map((tie) => ({ ...tie, id: `xb_${tie.neighbour}_${tie.governorateId}` }));
-  return { dispatchRegions, transmission, crossBorder, counts: sumCounts(dispatchRegions.map((r) => r.counts)), provenance: 'simulated' };
+  return { dispatchRegions, transmission, crossBorder, counts: sumCounts(dispatchRegions.map((r) => r.counts)), metrics: metricsOfSectors(governorates.flatMap((g) => sectorIdsOfGovernorate(g.governorateId))), provenance: 'simulated' };
 }
 
 export function getRegionDetailData(id: DispatchRegionId): RegionDetail {
@@ -593,6 +676,9 @@ function delegationSummary(base: DelegationBase): DelegationTierSummary {
     sectorCount: base.sectorIds.length,
     buildingCount: buildings,
     loadKw: measured ? round(load, 1) : null,
+    status: delegationStatus(base),
+    childStatus: statusCounts(base.sectorIds.map((id) => streetViewOf(id).sector.status)),
+    metrics: metricsOfSectors(base.sectorIds),
     hub: base.hub,
     anchor: base.anchor,
   };

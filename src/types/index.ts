@@ -980,6 +980,15 @@ export type GovernorateArchetype = (typeof GOVERNORATE_ARCHETYPES)[number];
 export const CONNECTIVITY_STATUSES = ['smart_ami', 'legacy_electrified', 'unconnected'] as const;
 export type ConnectivityStatus = (typeof CONNECTIVITY_STATUSES)[number];
 
+/**
+ * Operational status of a map territory (region, governorate, delegation, sector), shown as the
+ * 3D surface colour: critical (fault / outage / overload), warning (anomaly / stress), nominal,
+ * and two no-telemetry tones (legacy meters, unconnected). Rolled up from the leaves by
+ * `rollUpTierStatus` in src/lib/tierStatus.ts; always simulated in the demo.
+ */
+export const TIER_STATUSES = ['critical', 'warning', 'nominal', 'legacy', 'unconnected'] as const;
+export type TierStatus = (typeof TIER_STATUSES)[number];
+
 export const BUILDING_KINDS = ['residential_tower', 'residential_block', 'townhouse', 'villa', 'commercial', 'farmhouse', 'oasis_house', 'workshop'] as const;
 export type BuildingKind = (typeof BUILDING_KINDS)[number];
 
@@ -1001,13 +1010,41 @@ export interface PolarAnchor {
   readonly reach: number;
 }
 
+/** Number of child territories (or sectors) per operational status. */
+export type TierStatusCounts = Readonly<Record<TierStatus, number>>;
+
+/**
+ * Aggregates a territory exposes for its hover card and the national strip. Every field is a plain
+ * sum a backend can provide: load and PV export, producing sites, active incidents, transformer
+ * rated capacity and utilisation, and buildings per connectivity class (always simulated here).
+ */
+export interface TierMetrics {
+  readonly loadMw: number;
+  /** Solar PV export of smart-metered producers (MW). */
+  readonly pvMw: number;
+  /** Producing sites (smart-metered buildings with PV). */
+  readonly pvSites: number;
+  /** Buildings currently in a fault, outage, anomaly or investigation state. */
+  readonly activeIncidents: number;
+  /** Rated capacity of the MT/BT posts serving connected sectors (MVA). */
+  readonly ratedMva: number;
+  /** Aggregate load over rated capacity of the connected posts (%). */
+  readonly utilizationPct: number;
+  readonly buildingsByConnectivity: Readonly<Record<ConnectivityStatus, number>>;
+}
+
 export interface DispatchRegionSummary {
   readonly id: DispatchRegionId;
+  readonly metrics: TierMetrics;
   /** Snapshot region ids (`rg_*`) of the member governorates. */
   readonly governorateIds: readonly NodeId[];
   readonly counts: TierCounts;
   /** Simulated aggregate load of the region's street views (MW). */
   readonly loadMw: number;
+  /** Rolled-up operational status of the member governorates (simulated). */
+  readonly status: TierStatus;
+  /** Rolled-up status of each member governorate, keyed by its `rg_*` id (simulated). */
+  readonly governorateStatus: Readonly<Record<NodeId, TierStatus>>;
 }
 
 export interface TransmissionLink {
@@ -1031,6 +1068,7 @@ export interface NationalOverview {
   readonly transmission: readonly TransmissionLink[];
   readonly crossBorder: readonly CrossBorderTie[];
   readonly counts: TierCounts;
+  readonly metrics: TierMetrics;
   readonly provenance: SimulatedOnly;
 }
 
@@ -1051,6 +1089,11 @@ export interface GovernorateTierSummary {
   readonly posteSource: PosteSource;
   /** Simulated aggregate load of the governorate's street views (MW). */
   readonly loadMw: number;
+  /** Rolled-up operational status of the delegations (simulated). */
+  readonly status: TierStatus;
+  /** Delegations per status. */
+  readonly childStatus: TierStatusCounts;
+  readonly metrics: TierMetrics;
 }
 
 export interface RegionDetail {
@@ -1068,6 +1111,11 @@ export interface DelegationTierSummary {
   readonly sectorCount: number;
   readonly buildingCount: number;
   readonly loadKw: number | null;
+  /** Rolled-up operational status of the sectors (simulated). */
+  readonly status: TierStatus;
+  /** Sectors per status. */
+  readonly childStatus: TierStatusCounts;
+  readonly metrics: TierMetrics;
   /** Approximate real centre when the catalogue has one. */
   readonly hub?: NodeGeo;
   readonly anchor: PolarAnchor;
@@ -1097,6 +1145,8 @@ export interface SectorSummary {
   readonly loadKw: number | null;
   readonly pvExportKw: number;
   readonly activeFaults: number;
+  /** Operational status from the buildings' states and the transformer load (simulated). */
+  readonly status: TierStatus;
   readonly anchor: PolarAnchor;
 }
 

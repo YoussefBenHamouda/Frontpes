@@ -142,22 +142,3 @@ export function signedArea(ring: readonly XZ[]): number {
   }
   return a / 2;
 }
-
-/**
- * Label point for a group of polygons (a dispatch zone): the mean of the member
- * centres when that falls inside one member, else the centre of the largest member.
- */
-export function groupLabelPoint(members: readonly { readonly rings: readonly (readonly XZ[])[]; readonly label: XZ }[]): XZ {
-  const mean: XZ = [members.reduce((s, m) => s + m.label[0], 0) / members.length, members.reduce((s, m) => s + m.label[1], 0) / members.length];
-  if (members.some((m) => m.rings.some((ring) => pointInRing(ring, mean[0], mean[1])))) return mean;
-  let best = members[0];
-  let bestArea = -Infinity;
-  for (const m of members) {
-    const area = Math.abs(signedArea(m.rings[0] ?? []));
-    if (area > bestArea) {
-      bestArea = area;
-      best = m;
-    }
-  }
-  return best?.label ?? mean;
-}

@@ -1,8 +1,10 @@
 /**
  * Drill-down layers of the 3D map (levels 3–4), built lazily from the tiered
  * service calls and disposed when the camera leaves them:
- *   L3  delegation tiles inside the governorate polygon, coloured by grid connectivity
- *   L4  sector tiles + MT/BT posts + MV feeders inside one delegation
+ *   L3  delegation sub-plateaus inside the governorate polygon (no sector seams yet)
+ *   L4  sector sub-plateaus + MT/BT posts + MV feeders inside the active delegation only
+ * Every tile is a bevelled micro-inset plateau coloured by its rolled-up operational status
+ * (--map-tier-*: red critical, amber warning, green nominal, muted legacy / unconnected).
  * Level 5 (the street diorama) lives in streetDiorama.ts and sits on a sector tile.
  * Everything is simulated demo data on an illustrative layout (no real parcels).
  * World space follows mapGeo: 1 unit = 1 km, +x east, -z north, +y up.
@@ -26,7 +28,7 @@ import {
   Vector3,
   type Raycaster,
 } from 'three';
-import type { ConnectivityStatus, DelegationDetail, GovernorateDetail, NodeId } from '@/types';
+import type { DelegationDetail, GovernorateDetail, NodeId, TierStatus } from '@/types';
 import { GOVERNORATES, type XZ } from './mapGeo';
 import type { TierLevel, TierTarget } from './mapMeta';
 import type { MapPalette } from './mapTheme';
@@ -54,9 +56,9 @@ interface Fadeable {
 }
 
 interface TileInfo {
-  readonly mesh: Mesh<ExtrudeGeometry, MeshStandardMaterial>;
+  readonly mesh: Mesh<ExtrudeGeometry, MeshStandardMaterial[]>;
   readonly cell: Cell;
-  readonly connectivity: ConnectivityStatus;
+  readonly status: TierStatus;
   /** World y of the tile's top face. */
   readonly topY: number;
 }
@@ -76,10 +78,26 @@ function shapeOf(ring: readonly XZ[]): Shape {
   return shape;
 }
 
-function tileGeometry(ring: readonly XZ[], height: number): ExtrudeGeometry {
-  const geometry = new ExtrudeGeometry(shapeOf(ring), { depth: height, bevelEnabled: false });
+/**
+ * Bevelled sub-plateau: the footprint stays inside the cell (negative bevel offset), the top cap is
+ * inset by the bevel, so neighbouring tiles meet in a crisp recessed seam.
+ */
+function tileGeometry(ring: readonly XZ[], height: number, radiusKm: number): ExtrudeGeometry {
+  const bevelT = height * 0.3;
+  const bevelS = Math.min(height * 0.9, radiusKm * 0.025);
+  const geometry = new ExtrudeGeometry(shapeOf(ring), { depth: height - 2 * bevelT, bevelEnabled: true, bevelThickness: bevelT, bevelSize: bevelS, bevelOffset: -bevelS, bevelSegments: 1, curveSegments: 1 });
   geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, bevelT, 0);
   return geometry;
+}
+
+function tileMaterials(): MeshStandardMaterial[] {
+  return [new MeshStandardMaterial({ roughness: 0.8, metalness: 0.02 }), new MeshStandardMaterial({ roughness: 0.7, metalness: 0.04 })];
+}
+
+/** Feeder pulse tone of a territory (status chart; no-telemetry tones carry a plain flow). */
+function flowToneOf(status: TierStatus): TierFlowTone {
+  return status === 'critical' ? 'confirmed_fault' : status === 'warning' ? 'ai_anomaly' : 'normal';
 }
 
 export class TierLayer {
@@ -102,11 +120,6 @@ export class TierLayer {
   }
 
   /* ------------------------------------------------------------- Helpers */
-  private connColor(status: ConnectivityStatus): string {
-    const p = this.host.palette();
-    return status === 'smart_ami' ? p.connAmi : status === 'legacy_electrified' ? p.connLegacy : p.connOff;
-  }
-
   private register(kind: Kind, object: Object3D, extra = false, base = 1) {
     const mat = (object as Partial<Mesh>).material as Material | Material[] | undefined;
     const mats = mat === undefined ? [] : Array.isArray(mat) ? mat : [mat];
@@ -156,26 +169,26 @@ export class TierLayer {
       return;
     }
     const group = this.newGroup('del');
-    const main = shape.rings.reduce<readonly XZ[]>((a, b) => (b.length > a.length ? b : a), shape.rings[0] ?? []);
+    const main = shape.main;
     const seeds = detail.delegations.map((d) => (d.hub === undefined ? seedFromAnchor(main, shape.label, d.anchor) : ([(d.hub.lng - 9.55) * 111.32 * Math.cos((33.9 * Math.PI) / 180), -(d.hub.lat - 33.9) * 110.574] as XZ)));
-    const cells = partition(main, seeds, 0.93);
+    const cells = partition(main, seeds, 0.965);
     const top = this.host.topOf(gov);
     const tubes: { points: Vector3[]; tone: TierFlowTone }[] = [];
     detail.delegations.forEach((d, i) => {
       const cell = cells[i];
       if (cell === undefined) return;
-      const mesh = new Mesh(tileGeometry(cell.ring, DEL_TILE_H), new MeshStandardMaterial({ roughness: 0.8, metalness: 0.02 }));
+      const mesh = new Mesh(tileGeometry(cell.ring, DEL_TILE_H, cell.radius), tileMaterials());
       mesh.position.y = top;
       mesh.userData = { tier: 'delegation', id: d.id };
       group.add(mesh);
       this.register('del', mesh);
-      this.delTiles.set(d.id, { mesh, cell, connectivity: d.connectivity, topY: top + DEL_TILE_H });
+      this.delTiles.set(d.id, { mesh, cell, status: d.status, topY: top + DEL_TILE_H });
       if (station !== null && d.connectivity !== 'unconnected') {
         const a = new Vector3(station[0], top + DEL_TILE_H + 0.5, station[1]);
         const b = new Vector3(cell.center[0], top + DEL_TILE_H + 0.2, cell.center[1]);
         const mid = a.clone().lerp(b, 0.5);
         mid.y += 0.4 + a.distanceTo(b) * 0.05;
-        tubes.push({ points: [a, mid, b], tone: d.connectivity === 'legacy_electrified' ? 'stressed' : 'normal' });
+        tubes.push({ points: [a, mid, b], tone: flowToneOf(d.status) });
       }
     });
     for (const t of tubes) {
@@ -199,7 +212,7 @@ export class TierLayer {
     }
     const group = this.newGroup('sec');
     const seeds = detail.sectors.map((s) => seedFromAnchor(parent.cell.ring, parent.cell.center, s.anchor));
-    const cells = partition(parent.cell.ring, seeds, 0.9);
+    const cells = partition(parent.cell.ring, seeds, 0.94);
     const base = parent.topY;
     const posts = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 }), Math.max(1, detail.sectors.length));
     posts.count = detail.sectors.length;
@@ -207,12 +220,12 @@ export class TierLayer {
     detail.sectors.forEach((s, i) => {
       const cell = cells[i];
       if (cell === undefined) return;
-      const mesh = new Mesh(tileGeometry(cell.ring, SEC_TILE_H), new MeshStandardMaterial({ roughness: 0.82, metalness: 0.02 }));
+      const mesh = new Mesh(tileGeometry(cell.ring, SEC_TILE_H, cell.radius), tileMaterials());
       mesh.position.y = base;
       mesh.userData = { tier: 'sector', id: s.id };
       group.add(mesh);
       this.register('sec', mesh);
-      this.secTiles.set(s.id, { mesh, cell, connectivity: s.connectivity, topY: base + SEC_TILE_H });
+      this.secTiles.set(s.id, { mesh, cell, status: s.status, topY: base + SEC_TILE_H });
       const size = Math.max(0.05, Math.min(0.18, cell.radius * 0.06));
       tmpM.compose(tmpP.set(cell.center[0], base + SEC_TILE_H, cell.center[1]), tmpQ.identity(), tmpS.set(size, size * 1.5, size));
       posts.setMatrixAt(i, tmpM);
@@ -221,7 +234,7 @@ export class TierLayer {
       if (a.distanceTo(b) > 0.05 && s.connectivity !== 'unconnected') {
         const mid = a.clone().lerp(b, 0.5);
         mid.y += 0.05 + a.distanceTo(b) * 0.08;
-        const tone: TierFlowTone = s.activeFaults > 0 ? 'ai_anomaly' : s.transformer.loadPct >= 85 ? 'stressed' : s.connectivity === 'legacy_electrified' ? 'stressed' : 'normal';
+        const tone: TierFlowTone = s.status === 'nominal' && s.transformer.loadPct >= 85 ? 'stressed' : flowToneOf(s.status);
         const flow = this.host.flowTube([a, mid, b], Math.max(0.012, cell.radius * 0.012), tone);
         if (flow !== null) {
           group.add(flow.object);
@@ -251,16 +264,23 @@ export class TierLayer {
     this.applyPalette();
   }
 
-  /** Palette → tile colours; hover tint applied here too. */
+  /** Palette → tile colours (status chart, same mix as the plateaus); hover tint applied here too. */
   applyPalette() {
     const p = this.host.palette();
+    const land = new Color(p.land);
+    const edge = new Color(p.landEdge);
+    const status = new Color();
     const paint = (tiles: Map<NodeId, TileInfo>, kind: 'delegation' | 'sector') => {
       for (const [id, tile] of tiles) {
-        const c = new Color(this.connColor(tile.connectivity));
+        status.set(p.tier[tile.status]);
         const hovered = this.hover?.kind === kind && this.hover.id === id;
-        tile.mesh.material.color.copy(c);
-        tile.mesh.material.emissive.set(hovered ? p.glow : p.dimEdge);
-        tile.mesh.material.emissiveIntensity = hovered ? 0.35 : 0.04;
+        const [top, side] = tile.mesh.material;
+        top?.color.copy(land).lerp(status, 0.8);
+        side?.color.copy(edge).lerp(status, 0.45);
+        for (const m of tile.mesh.material) {
+          m.emissive.set(hovered ? p.glow : p.dimEdge);
+          m.emissiveIntensity = hovered ? 0.35 : 0.04;
+        }
       }
     };
     paint(this.delTiles, 'delegation');

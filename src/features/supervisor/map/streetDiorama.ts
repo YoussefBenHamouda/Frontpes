@@ -50,7 +50,8 @@ import {
   type Object3D,
   type Raycaster,
 } from 'three';
-import type { NodeId, NodeState, SectorStreetView, StreetBuilding, StreetLot } from '@/types';
+import type { NodeId, NodeState, SectorStreetView, StreetBuilding, StreetLot, TierStatus } from '@/types';
+import { tierStatusOfNodeState } from '@/lib/tierStatus';
 import type { XZ } from './mapGeo';
 import type { MapPalette } from './mapTheme';
 
@@ -196,6 +197,8 @@ export class StreetDiorama {
   private readonly pickMeshes: { mesh: InstancedMesh; owners: readonly number[] }[] = [];
   private bodies: Batch | null = null;
   private uppers: Batch | null = null;
+  /** Roof caps: what the camera sees first, so they carry the status tint too. */
+  private caps: Batch | null = null;
   private apron: Mesh<PlaneGeometry, MeshBasicMaterial> | null = null;
   private apronKey: Key = 'groundUrban';
   private beaconPins: InstancedMesh | null = null;
@@ -270,10 +273,11 @@ export class StreetDiorama {
     this.apronKey = ground;
     const plinth = new Batch();
     plinth.add(at((uMin + uMax) / 2, (vMin + vMax) / 2, baseY), yaw, tmpS.set((uMax - uMin) * M, PLINTH_T, (vMax - vMin) * M), { key: ground, mix: 'curb', t: 0.25 });
-    plinth.add(at((uMin + uMax) / 2, (vMin + vMax) / 2, baseY - PLINTH_T * 0.6), yaw, tmpS.set((uMax - uMin + 3) * M, PLINTH_T * 0.6, (vMax - vMin + 3) * M), { key: 'curb' });
+    // The curb skirt tops out above the sector tile it stands on (never coplanar: no z-fighting).
+    plinth.add(at((uMin + uMax) / 2, (vMin + vMax) / 2, baseY - PLINTH_T * 0.35), yaw, tmpS.set((uMax - uMin + 3) * M, PLINTH_T * 0.6, (vMax - vMin + 3) * M), { key: 'curb' });
     this.addBatch(plinth, new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), this.standard(0.95));
     const span = Math.max(uMax - uMin, vMax - vMin) * M;
-    const apron = new Mesh(new PlaneGeometry(span * 1.9, span * 1.9).rotateX(-Math.PI / 2), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    const apron = new Mesh(new PlaneGeometry(span * 1.9, span * 1.9).rotateX(-Math.PI / 2), new MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
     apron.position.set(at((uMin + uMax) / 2, (vMin + vMax) / 2, baseY + 0.0002).x, baseY + 0.0002, tmpP.z);
     apron.quaternion.copy(yaw);
     apron.raycast = () => undefined;
@@ -407,10 +411,10 @@ export class StreetDiorama {
           uppers.add(at(u - bw * 0.18, bv - front * bd * 0.16, top + h * M), yaw, tmpS.set(bw * 0.52 * M, upH * M, bd * 0.5 * M), wallTint, index);
           roof = h + upH;
         }
-        caps.add(at(u, bv, top + h * M), yaw, tmpS.set((bw + 0.3) * M, 0.45 * M, (bd + 0.3) * M), { key: wall, mix: 'dimEdge', t: 0.18 });
+        caps.add(at(u, bv, top + h * M), yaw, tmpS.set((bw + 0.3) * M, 0.45 * M, (bd + 0.3) * M), { key: wall, mix: 'dimEdge', t: 0.18 }, index);
       } else {
         const capKey: Key = archetype === 'coastal_suburban' ? 'roofSlate' : archetype === 'urban_dense' ? 'curb' : 'wallEarth';
-        caps.add(at(u, bv, top + h * M), yaw, tmpS.set((bw + 0.35) * M, 0.7 * M, (bd + 0.35) * M), { key: capKey, mix: wall, t: archetype === 'interior_rural' ? 0.2 : 0 });
+        caps.add(at(u, bv, top + h * M), yaw, tmpS.set((bw + 0.35) * M, 0.7 * M, (bd + 0.35) * M), { key: capKey, mix: wall, t: archetype === 'interior_rural' ? 0.2 : 0 }, index);
       }
       if (archetype === 'urban_dense' && (b.kind === 'commercial' || b.kind === 'residential_block' || b.kind === 'residential_tower')) {
         // Shop front band on the street side.
@@ -472,6 +476,7 @@ export class StreetDiorama {
     this.addBatch(strips, new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), this.standard(1));
     this.bodies = bodies;
     this.uppers = uppers;
+    this.caps = caps;
     this.addBatch(bodies, new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), this.standard(0.82), true);
     this.addBatch(uppers, new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), this.standard(0.82), true);
     this.addBatch(caps, new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), this.standard(0.85));
@@ -697,10 +702,15 @@ export class StreetDiorama {
         tmpC.set(resolve(p, tint.key));
         if (tint.mix !== undefined && (tint.t ?? 0) > 0) tmpC.lerp(mixC.set(resolve(p, tint.mix)), tint.t ?? 0);
         const owner = batch.owners[i] ?? -1;
-        if (owner !== -1 && (batch === this.bodies || batch === this.uppers)) {
+        if (owner !== -1 && (batch === this.bodies || batch === this.uppers || batch === this.caps)) {
           const x = this.blds[owner];
           const state = this.incident?.index === owner ? this.incident.state : x?.b.state;
-          if (state !== undefined && ALERT.has(state)) tmpC.lerp(mixC.set(p.state[state]), 0.5);
+          // Status chart on every building: metered ones show their state (red / amber / green),
+          // legacy and unconnected ones their no-telemetry tone (no invented reading).
+          if (x !== undefined && state !== undefined) {
+            const tone: TierStatus = ALERT.has(state) || x.b.connectivity === 'smart_ami' ? tierStatusOfNodeState(state) : x.b.connectivity === 'legacy_electrified' ? 'legacy' : 'unconnected';
+            tmpC.lerp(mixC.set(p.tier[tone]), tone === 'critical' || tone === 'warning' ? 0.62 : 0.48);
+          }
           if (owner === this.hovered || owner === this.selected) tmpC.lerp(mixC.set(p.glow), 0.22);
         }
         mesh.setColorAt(i, tmpC);
@@ -716,8 +726,8 @@ export class StreetDiorama {
       this.apron.material.needsUpdate = true;
     }
     if (this.posteBeacon !== null) {
-      const load = this.view.sector.transformer.loadPct;
-      this.posteBeacon.material.color.set(this.view.sector.activeFaults > 0 && load >= 85 ? p.state.confirmed_fault : load >= 85 ? p.highLoad : p.glow);
+      // Kiosk (MT/BT post) halo = the sector's operational status, as on the L4 tile.
+      this.posteBeacon.material.color.set(p.tier[this.view.sector.status]);
     }
     this.selectRing.material.color.set(p.glow);
     if (this.incident !== null) this.incidentRing.material.color.set(p.state[this.incident.state]);

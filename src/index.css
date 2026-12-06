@@ -165,6 +165,12 @@
   --map-conn-ami: #2E8B74;
   --map-conn-legacy: #A3A8B2;
   --map-conn-off: #CFC6B3;
+  /* Territory status surfaces (3D map L1–L5): the canonical node-state chart + two no-telemetry tones. */
+  --map-tier-critical: var(--st-fault-fill);
+  --map-tier-warning: var(--st-anomaly-fill);
+  --map-tier-nominal: var(--st-normal-fill);
+  --map-tier-legacy: #9AA0AB;
+  --map-tier-unconnected: #C4B28E;
   --map-highload: #B5651D;
   --map-street: #D0CABF;
   --map-shadow: rgb(27 38 59 / 0.22);
@@ -358,6 +364,11 @@
   --map-conn-ami: #3FB59A;
   --map-conn-legacy: #5E6672;
   --map-conn-off: #2B2A27;
+  --map-tier-critical: var(--st-fault-fill);
+  --map-tier-warning: var(--st-anomaly-fill);
+  --map-tier-nominal: var(--st-normal-fill);
+  --map-tier-legacy: #66707E;
+  --map-tier-unconnected: #6B5D45;
   --map-highload: #E59A4F;
   --map-street: #2A2F37;
   --map-shadow: rgb(0 0 0 / 0.55);
@@ -1643,6 +1654,33 @@
     .map-label::before { content: ''; position: absolute; inset: -0.375rem -0.125rem; }
   }
   .map-hover-card { transition: left 90ms linear, top 90ms linear; }
+
+  /* Status colour dots: the exact --map-tier-* tokens painted on the 3D surfaces. */
+  .map-status-dot { flex: none; display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--map-tier-nominal); }
+  .map-status-dot[data-status='critical'] { background: var(--map-tier-critical); }
+  .map-status-dot[data-status='warning'] { background: var(--map-tier-warning); }
+  .map-status-dot[data-status='nominal'] { background: var(--map-tier-nominal); }
+  .map-status-dot[data-status='legacy'] { background: var(--map-tier-legacy); }
+  .map-status-dot[data-status='unconnected'] { background: var(--map-tier-unconnected); }
+
+  /* National overview strip (level-1 HUD) and the zone hover card share one chip row. */
+  .map-hc-chips { display: flex; flex-wrap: wrap; gap: 0.125rem 0.625rem; margin-top: 0.125rem; font-size: 0.6875rem; color: var(--ink-muted); }
+  .map-hc-chips li { display: inline-flex; align-items: center; gap: 0.3125rem; white-space: nowrap; }
+  .map-ov { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.5rem 1.25rem; padding: 0.5rem 0.5rem 0.5rem; border-top: 1px solid var(--line-subtle); margin-top: 0.125rem; max-width: 40rem; }
+  .map-ov-head { font-size: 0.625rem; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-subtle); }
+  .map-ov-main { font-size: 0.9375rem; font-weight: 650; color: var(--ink); line-height: 1.3; }
+  .map-ov-sub { font-size: 0.6875rem; color: var(--ink-muted); }
+  .map-ov-foot { grid-column: 1 / -1; font-size: 0.625rem; color: var(--ink-subtle); }
+  .map-ov-incidents { display: inline-flex; align-items: center; gap: 0.3125rem; font-size: 0.75rem; font-weight: 650; color: var(--st-fault-ink); }
+  .map-hc { width: max-content; max-width: 18rem; padding: 0.625rem 0.75rem; font-size: 0.75rem; }
+  .map-hc-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; font-size: 0.875rem; font-weight: 650; color: var(--ink); }
+  .map-hc-badge { display: inline-flex; align-items: center; gap: 0.3125rem; padding: 0.0625rem 0.5rem; border: 1px solid var(--line); border-radius: 999px; font-size: 0.6875rem; font-weight: 600; color: var(--ink-muted); }
+  .map-hc-sub { margin-top: 0.125rem; color: var(--ink-muted); }
+  .map-hc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.875rem; margin: 0.5rem 0 0.375rem; padding-top: 0.375rem; border-top: 1px solid var(--line-subtle); }
+  .map-hc-grid dt { font-size: 0.625rem; color: var(--ink-subtle); }
+  .map-hc-grid dd { font-size: 0.75rem; font-weight: 600; color: var(--ink); }
+  .map-hc-foot { display: flex; justify-content: space-between; gap: 0.75rem; margin-top: 0.375rem; font-size: 0.625rem; color: var(--ink-subtle); }
+  .map-hc-drill { display: inline-flex; align-items: center; gap: 0.125rem; font-weight: 600; color: var(--primary); }
 
   @media (prefers-reduced-motion: reduce) {
     .map-loading { animation: none; }

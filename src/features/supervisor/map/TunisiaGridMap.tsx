@@ -12,13 +12,14 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Box, Home, Layers, Minus, Plus, Square, Sun, X, Zap } from 'lucide-react';
-import type { AreaNode, ConnectivityStatus, DelegationDetail, GovernorateDetail, GridSnapshot, MeterPointLocation, NationalOverview, NodeId, NodeState, RegionDetail, SectorStreetView } from '@/types';
-import { DISPATCH_REGION_IDS, NODE_STATES } from '@/types';
+import type { AreaNode, ConnectivityStatus, DelegationDetail, GovernorateDetail, GridSnapshot, MeterPointLocation, NodeId, NodeState, RegionDetail, SectorStreetView, TierStatus } from '@/types';
+import { DISPATCH_REGION_IDS, NODE_STATES, TIER_STATUSES } from '@/types';
 import { getDataService } from '@/services/dataService';
 import { useDataQuery } from '@/hooks/useDataQuery';
 import { MOBILE_QUERY } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n/useT';
 import { cn } from '@/lib/cn';
+import { rollUpTierStatus, tierStatusOfNodeState, worstTierStatus } from '@/lib/tierStatus';
 import { InlineAlert } from '@/components/ui/Feedback';
 import { NODE_STATE_SPEC } from '@/components/ui/tones';
 import { GridBreadcrumbs } from '../grid/GridPanels';
@@ -26,6 +27,7 @@ import { NodeHoverCard, useClampedPosition } from '../grid/NodeHoverCard';
 import type { GridScene } from './gridScene';
 import { TIER_ROOT, tierParent, type TierLevel, type TierState, type TierTarget } from './mapMeta';
 import { prefersReducedMotion, readMapPalette } from './mapTheme';
+import { countStatuses, incidentCountLabel, NationalStrip, StatusDot, ZoneCard } from './TierOverview';
 import { UrgentIncidents, type UrgentIncident } from './UrgentIncidents';
 
 interface TunisiaGridMapProps {
@@ -51,10 +53,8 @@ interface Located {
 
 interface TierCardProps {
   readonly hover: { readonly target: TierTarget; readonly x: number; readonly y: number };
-  readonly govData: GovernorateDetail | undefined;
   readonly delData: DelegationDetail | undefined;
   readonly secData: SectorStreetView | undefined;
-  readonly overview: NationalOverview | undefined;
   readonly located: Located | null;
   readonly snapshot: GridSnapshot;
   readonly width: number;
@@ -62,32 +62,25 @@ interface TierCardProps {
 }
 
 /** Hover summary for ladder targets (dispatch zone, delegation, sector, building). */
-function TierCard({ hover, govData, delData, secData, overview, located, snapshot, width, height }: TierCardProps) {
+function TierCard({ hover, delData, secData, located, snapshot, width, height }: TierCardProps) {
   const { t, fmt, place } = useT();
   const { ref, style } = useClampedPosition(hover.x, hover.y, width, height);
   const { target } = hover;
   let title = '';
   let status: ConnectivityStatus | null = null;
+  let tier: TierStatus | null = null;
   const lines: string[] = [];
-  if (target.kind === 'dispatch') {
-    const zone = overview?.dispatchRegions.find((z) => z.id === target.id);
-    title = zone === undefined ? '' : t(`dispatch.${zone.id}`);
-    if (zone !== undefined) {
-      lines.push(t('map.tier.counts', { delegations: zone.counts.delegations, sectors: zone.counts.sectors, buildings: fmt.number(zone.counts.buildings, 0) }));
-      lines.push(`${t('map.stats.load')}: ${t('map.tier.mw', { value: fmt.number(zone.loadMw, 1) })} · ${t('map.tier.simulated')}`);
-    }
-  } else if (target.kind === 'delegation') {
-    const d = govData?.delegations.find((x) => x.id === target.id);
-    title = place(d?.name ?? '');
-    status = d?.connectivity ?? null;
-    if (d !== undefined) lines.push(t('map.tier.counts', { delegations: 1, sectors: d.sectorCount, buildings: d.buildingCount }));
-  } else if (target.kind === 'sector') {
+  if (target.kind === 'sector') {
     const sec = delData?.sectors.find((x) => x.id === target.id);
     title = sec?.name ?? '';
     status = sec?.connectivity ?? null;
+    tier = sec?.status ?? null;
     if (sec !== undefined) {
-      lines.push(`${t('map.tier.buildings')}: ${sec.buildingCount} · ${t('unit.kvaValue', { value: sec.transformer.ratingKva })} · ${sec.transformer.loadPct} %`);
-      lines.push(`${t('map.tier.pv')}: ${t('unit.kwValue', { value: fmt.number(sec.pvExportKw, 1) })} · ${t('map.tier.faults')}: ${sec.activeFaults}`);
+      lines.push(`${t('map.tier.buildings')}: ${sec.buildingCount} · ${t('map.stats.load')}: ${sec.loadKw === null ? t('common.noData') : t('unit.kwValue', { value: fmt.number(sec.loadKw, 0) })}${sec.connectivity === 'legacy_electrified' ? ` (${t('map.tier.estimated')})` : ''}`);
+      if (sec.connectivity !== 'unconnected') lines.push(`${t('map.hc.capacity')}: ${t('unit.kvaValue', { value: sec.transformer.ratingKva })} · ${t('map.hc.utilized', { pct: sec.transformer.loadPct })}`);
+      lines.push(`${t('map.tier.pv')}: ${t('unit.kwValue', { value: fmt.number(sec.pvExportKw, 1) })}`);
+      if (sec.activeFaults > 0) lines.push(incidentCountLabel(t, sec.activeFaults));
+      lines.push(`${t('map.tier.simulated')} · ${t('map.hc.drill')}`);
     }
   } else if (target.kind === 'building') {
     const b = secData?.buildings.find((x) => x.id === target.id);
@@ -105,7 +98,13 @@ function TierCard({ hover, govData, delData, secData, overview, located, snapsho
         {status !== null && <ConnDot status={status} />}
         {title}
       </p>
-      {status !== null && <p className="text-xs text-ink-muted">{t(`conn.${status}`)}</p>}
+      {status !== null && (
+        <p className="flex items-center gap-1.5 text-xs text-ink-muted">
+          {tier !== null && <StatusDot status={tier} />}
+          {tier !== null && `${t(`map.status.${tier}`)} · `}
+          {t(`conn.${status}`)}
+        </p>
+      )}
       {lines.map((line) => (
         <p key={line} className="text-xs text-ink-muted numeric">
           {line}
@@ -542,6 +541,41 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
   }
 
   const hoverGovNode = tierHover?.target.kind === 'governorate' ? snapshot.nodes[tierHover.target.id] : undefined;
+  /* Effective status per governorate: tier roll-up worsened by the live snapshot state (the rule the 3D surfaces use). */
+  const effGov = new Map<NodeId, TierStatus>();
+  for (const zone of overview?.dispatchRegions ?? []) {
+    for (const [id, status] of Object.entries(zone.governorateStatus)) {
+      const live = snapshot.nodes[id];
+      effGov.set(id, live === undefined ? status : worstTierStatus(status, tierStatusOfNodeState(live.state)));
+    }
+  }
+  const zoneTone = (zone: { readonly governorateIds: readonly NodeId[] }): TierStatus => rollUpTierStatus(zone.governorateIds.map((id) => effGov.get(id) ?? 'nominal'));
+  const hoverGovId = tierHover?.target.kind === 'governorate' ? tierHover.target.id : null;
+  const regionList = (zoneData ?? lastZone)?.governorates;
+  const govSummary = hoverGovId === null ? undefined : regionList?.find((g) => g.governorateId === hoverGovId);
+
+  /** Practical hover card for region, governorate and delegation territories (typed aggregates only). */
+  const zoneCard = () => {
+    const govTone = (id: NodeId, fallback: TierStatus) => effGov.get(id) ?? fallback;
+    if (tierHover === null) return null;
+    const { target, x, y } = tierHover;
+    const frame = { x, y, width: size.width, height: size.height };
+    if (target.kind === 'dispatch') {
+      const zone = overview?.dispatchRegions.find((z) => z.id === target.id);
+      if (zone === undefined) return null;
+      return <ZoneCard {...frame} title={t(`dispatch.${zone.id}`)} status={zoneTone(zone)} childLabel={t('map.hc.governorates', { count: zone.governorateIds.length })} childStatus={countStatuses(zone.governorateIds.map((id) => govTone(id, 'nominal')))} metrics={zone.metrics} drillable />;
+    }
+    if (target.kind === 'governorate') {
+      if (govSummary === undefined) return null;
+      return <ZoneCard {...frame} title={place(govSummary.name)} status={govTone(govSummary.governorateId, govSummary.status)} childLabel={t('map.hc.delegations', { count: govSummary.counts.delegations })} childStatus={govSummary.childStatus} metrics={govSummary.metrics} drillable />;
+    }
+    if (target.kind === 'delegation') {
+      const d = govData?.delegations.find((x2) => x2.id === target.id);
+      if (d === undefined) return null;
+      return <ZoneCard {...frame} title={place(d.name)} status={d.status} childLabel={t('map.hc.sectors', { count: d.sectorCount })} childStatus={d.childStatus} metrics={d.metrics} drillable />;
+    }
+    return null;
+  };
   const counts = focus.stateCounts;
 
   return (
@@ -574,14 +608,18 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
               </li>
             ))}
           </ol>
-          <dl className="map-stats numeric">
-            {tierStats().map((row) => (
-              <div key={row.label}>
-                <dt>{row.label}</dt>
-                <dd>{row.value}</dd>
-              </div>
-            ))}
-          </dl>
+          {tier.level === 1 ? (
+            <NationalStrip overview={overview} regionStatuses={(overview?.dispatchRegions ?? []).map(zoneTone)} />
+          ) : (
+            <dl className="map-stats numeric">
+              {tierStats().map((row) => (
+                <div key={row.label}>
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </div>
         <div className="map-hud-right">
           <div className="relative flex w-full items-start justify-end gap-2 sm:w-auto sm:flex-wrap">
@@ -629,6 +667,17 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
                   {t('map.filterClear')}
                 </button>
               )}
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{t('map.status.title')}</p>
+              <ul className="mt-1.5 space-y-1.5 text-xs text-ink-muted">
+                {TIER_STATUSES.map((status) => (
+                  <li key={status} className="flex items-start gap-2" title={t(`map.status.${status}.hint`)}>
+                    <StatusDot status={status} />
+                    <span>
+                      <span className="font-medium text-ink">{t(`map.status.${status}`)}</span> — {t(`map.status.${status}.hint`)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
               <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{t('map.tier.title')}</p>
               <ul className="mt-1.5 space-y-1.5 text-xs text-ink-muted">
                 {(['smart_ami', 'legacy_electrified', 'unconnected'] as const).map((status) => (
@@ -733,10 +782,11 @@ export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOp
       </div>
       <p className="map-hud map-badge">{t('map.sourceBadge')}</p>
 
-      {tierHover !== null && hoverEnabled && tierHover.target.kind !== 'governorate' && (
-        <TierCard hover={tierHover} govData={govData} delData={delData} secData={secData} overview={overview} located={located} snapshot={snapshot} width={size.width} height={size.height} />
+      {tierHover !== null && hoverEnabled && (tierHover.target.kind === 'sector' || tierHover.target.kind === 'building') && (
+        <TierCard hover={tierHover} delData={delData} secData={secData} located={located} snapshot={snapshot} width={size.width} height={size.height} />
       )}
-      {tierHover !== null && hoverEnabled && hoverGovNode !== undefined && <NodeHoverCard node={hoverGovNode} snapshot={snapshot} x={tierHover.x} y={tierHover.y} width={size.width} height={size.height} />}
+      {hoverEnabled && zoneCard()}
+      {tierHover !== null && hoverEnabled && hoverGovNode !== undefined && govSummary === undefined && <NodeHoverCard node={hoverGovNode} snapshot={snapshot} x={tierHover.x} y={tierHover.y} width={size.width} height={size.height} />}
     </div>
   );
 }

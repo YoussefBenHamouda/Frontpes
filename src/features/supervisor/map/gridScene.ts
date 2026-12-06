@@ -23,6 +23,7 @@ import {
   AmbientLight,
   BoxGeometry,
   BufferAttribute,
+  DoubleSide,
   BufferGeometry,
   CanvasTexture,
   CatmullRomCurve3,
@@ -102,6 +103,12 @@ const HOUSE_D = 0.014;
 const HOUSE_H = { standard: 0.0068, high_load: 0.0115, prosumer: 0.0075 } as const;
 const ROOF_H = 0.0055;
 const STREET_W = 0.011;
+/** Street-level distribution transformer tank height (km); the hub label anchors on its top. */
+const TRANSFORMER_H = 0.022;
+/** Gap (px) between a label pill and its anchor point (the CSS `margin-top` of `.map-label`). */
+const LABEL_LIFT = 6;
+/** Region↔street dives run on one ~850 ms eased curve. */
+const DIVE_MS = 850;
 
 /** Flow colour slot: a node state, or a healthy-but-stressed asset (amber). */
 type FlowTone = NodeState | 'stressed';
@@ -160,6 +167,8 @@ interface Flight {
   readonly from: CameraPose;
   readonly to: CameraPose;
   readonly bump: number;
+  /** Pure zoom between adjacent tiers: the look-at point follows the distance (see `tick`). */
+  readonly dive: boolean;
   readonly start: number;
   readonly duration: number;
   readonly report: NodeId;
@@ -306,7 +315,9 @@ interface LabelEntry {
   readonly el: HTMLElement;
   readonly nodeId: NodeId;
   readonly show: MapLevel;
-  readonly anchor: 'area' | 'station';
+  readonly anchor: 'area' | 'station' | 'hub' | 'house';
+  /** Houses: the delegation they belong to (street-level scoping). */
+  readonly parent: NodeId | null;
   readonly gov: number;
   /** Measured once (refreshLabels), never read in the frame loop. */
   w: number;
@@ -395,6 +406,9 @@ export class GridScene {
   private readonly relief = new Group();
   private readonly govMeshes: Mesh<ExtrudeGeometry, MeshStandardMaterial[]>[] = [];
   private readonly govBorders: LineLoop<BufferGeometry, LineBasicMaterial>[][] = [];
+  /** Border ribbons: real geometry (not 1 px lines) whose width follows the camera distance. */
+  private readonly govRibbons: Mesh<BufferGeometry, MeshBasicMaterial>[][] = [];
+  private readonly borderWidth = { value: 1 };
   private readonly govColor: { top: Color; side: Color; edge: Color }[] = [];
   private readonly govLift: Spring[] = [];
   private govHeights: number[] = GOVERNORATES.map(() => BASE_HEIGHT);
@@ -474,8 +488,13 @@ export class GridScene {
   private lastHoverPick = 0;
   private readonly weights: LevelWeights = { country: 1, region: 0, street: 0 };
   private groundCache = { x: Number.NaN, z: Number.NaN, gov: -1 };
-  private readonly placed: { x: number; y: number; label: LabelEntry; alert: boolean }[] = [];
+  private readonly placed: { x: number; y: number; label: LabelEntry; rank: number }[] = [];
   private readonly shownBoxes: { l: number; t: number; r: number; b: number }[] = [];
+  private hudRects: { l: number; t: number; r: number; b: number }[] = [];
+  private hudObserver: ResizeObserver | null = null;
+  private leaderSvg: SVGSVGElement | null = null;
+  private leaders: { line: SVGLineElement; dot: SVGCircleElement }[] = [];
+  private leaderUsed = 0;
   private labels: LabelEntry[] = [];
   private labelLayer: HTMLElement | null = null;
   private frame = 0;
@@ -529,7 +548,7 @@ export class GridScene {
     container.addEventListener('keydown', this.onKeyDown);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.start();
-    (window as unknown as Record<string, unknown>).__dbgScene = this; // DEBUG-TEMP
+    if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__gridScene = this;
   }
 
   /* ------------------------------------------------------------- Lifecycle */
@@ -553,6 +572,8 @@ export class GridScene {
     this.disposed = true;
     this.stop();
     this.resizeObserver.disconnect();
+    this.hudObserver?.disconnect();
+    this.leaderSvg?.remove();
     const canvas = this.renderer.domElement;
     canvas.removeEventListener('pointerdown', this.onPointerDown);
     canvas.removeEventListener('pointermove', this.onPointerMove);
@@ -609,6 +630,13 @@ export class GridScene {
       });
       this.govMeshes.push(mesh);
       this.govBorders.push(borders);
+      this.govRibbons.push(
+        gov.rings.map((ring) => {
+          const ribbon = this.borderRibbon(ring);
+          mesh.add(ribbon);
+          return ribbon;
+        }),
+      );
       this.govColor.push({ top: new Color(), side: new Color(), edge: new Color() });
       this.govLift.push(new Spring(0));
       this.relief.add(mesh);
@@ -627,6 +655,52 @@ export class GridScene {
     this.shadow.position.set(COUNTRY_BOUNDS.centerX + 18, -PLINTH - 0.4, COUNTRY_BOUNDS.centerZ + 24);
     this.shadow.raycast = () => undefined;
     this.relief.add(this.shadow);
+  }
+
+  /** Flat strip along a closed ring; each vertex carries a unit miter offset scaled by the shared width uniform. */
+  private borderRibbon(ring: readonly XZ[]): Mesh<BufferGeometry, MeshBasicMaterial> {
+    const n = ring.length;
+    const position = new Float32Array(n * 2 * 3);
+    const offset = new Float32Array(n * 2 * 3);
+    const index: number[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const prev = ring[(i + n - 1) % n];
+      const cur = ring[i];
+      const next = ring[(i + 1) % n];
+      if (prev === undefined || cur === undefined || next === undefined) continue;
+      const e1 = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) || 1;
+      const e2 = Math.hypot(next[0] - cur[0], next[1] - cur[1]) || 1;
+      let nx = -(cur[1] - prev[1]) / e1 - (next[1] - cur[1]) / e2;
+      let nz = (cur[0] - prev[0]) / e1 + (next[0] - cur[0]) / e2;
+      const len = Math.hypot(nx, nz) || 1;
+      nx /= len;
+      nz /= len;
+      // Miter length 1/cos(half-angle), capped so sharp corners do not spike.
+      const miter = Math.min(2, 1 / Math.max(0.5, nx * (-(cur[1] - prev[1]) / e1) + nz * ((cur[0] - prev[0]) / e1)));
+      for (const side of [0, 1]) {
+        const k = (i * 2 + side) * 3;
+        position.set([cur[0], 1.003, cur[1]], k);
+        offset.set([nx * 0.5 * miter * (side === 0 ? 1 : -1), 0, nz * 0.5 * miter * (side === 0 ? 1 : -1)], k);
+      }
+      const j = (i + 1) % n;
+      index.push(i * 2, i * 2 + 1, j * 2, i * 2 + 1, j * 2 + 1, j * 2);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(position, 3));
+    geometry.setAttribute('aOff', new BufferAttribute(offset, 3));
+    geometry.setIndex(index);
+    const material = new MeshBasicMaterial({ side: DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const width = this.borderWidth;
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uBorderW = width;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', ['#include <common>', 'attribute vec3 aOff;', 'uniform float uBorderW;'].join('\n'))
+        .replace('#include <begin_vertex>', ['#include <begin_vertex>', 'transformed += aOff * uBorderW;'].join('\n'));
+    };
+    const ribbon = new Mesh(geometry, material);
+    ribbon.raycast = () => undefined;
+    ribbon.renderOrder = 2;
+    return ribbon;
   }
 
   private shadowTexture(): CanvasTexture {
@@ -773,10 +847,42 @@ export class GridScene {
     this.paintInstances();
     this.updateGovGoals(true);
     this.updateSelection();
+    if (import.meta.env.DEV) this.assertHubOrigins();
     this.groundCache.x = Number.NaN;
     // Compile every layer's shaders now so the first cross-fade never stalls the GPU.
     for (const layer of this.layers) layer.object.visible = true;
     this.renderer.compile(this.scene, this.camera);
+  }
+
+  /**
+   * Dev check: the governorate-level hub marker, zone pad and every street-level piece of the district
+   * (transformer, compound, ground pad) share one world (x, plateauTopY, z) origin.
+   */
+  private assertHubOrigins() {
+    const pieces: [string, InstancedMesh | null][] = [
+      ['hoodDisk', this.hoodDisks],
+      ['zonePad', this.zonePads],
+      ['transformer', this.transformers],
+      ['compound', this.compounds],
+      ['districtPad', this.districtPads],
+    ];
+    let worst = 0;
+    this.hoodOrder.forEach((id, i) => {
+      const hood = this.hoods.get(id);
+      if (hood === undefined) return;
+      const top = this.topOf(hood.gov);
+      for (const [name, mesh] of pieces) {
+        if (mesh === null) continue;
+        mesh.getMatrixAt(i, tmpMatrix);
+        tmpPos.setFromMatrixPosition(tmpMatrix);
+        const dxz = Math.max(Math.abs(tmpPos.x - hood.hub[0]), Math.abs(tmpPos.z - hood.hub[1]));
+        const dy = Math.abs(tmpPos.y - top);
+        worst = Math.max(worst, dxz);
+        // Street dressing sits ≤ 1 m above the plateau top (polygon-offset); the governorate-level zone disc is lifted 10 m for depth separation at 100 km range.
+        if (dxz > 1e-4 || dy > (name === 'zonePad' ? 0.011 : 0.001)) console.error(`[grid] hub origin mismatch: ${hood.node.name} ${name} dxz=${dxz} dy=${dy}`);
+      }
+    });
+    console.info(`[grid] hub / level-3 origin check: ${this.hoodOrder.length} districts, worst xz drift ${worst.toExponential(1)} km`);
   }
 
   private topOf(gov: number): number {
@@ -1138,6 +1244,11 @@ export class GridScene {
     // District dressing: every delegation reads as one electrical district, not floating houses.
     this.districtDress = [];
     const dressLayer = (mesh: InstancedMesh, base: number, order: number) => {
+      // Flush on the plateau: depth bias instead of z-fighting at street-level zoom.
+      const material = mesh.material as Material;
+      material.polygonOffset = true;
+      material.polygonOffsetFactor = -2;
+      material.polygonOffsetUnits = -2;
       mesh.raycast = () => undefined;
       mesh.renderOrder = order;
       this.districtDress.push(mesh);
@@ -1157,7 +1268,7 @@ export class GridScene {
       const parent = GOVERNORATES[hood.gov];
       // Never wider than the lots need, never past the parent governorate's border.
       const inset = parent === undefined ? Infinity : boundaryDistance(parent, hood.hub[0], hood.hub[1]) * 0.92;
-      const r = Math.max(0.05, Math.min(hood.radius + 0.05, inset));
+      const r = Math.max(hood.radius + 0.02, Math.min(hood.radius + 0.05, inset));
       tmpMatrix.compose(tmpPos.set(hood.hub[0], top + 0.0001, hood.hub[1]), tmpQuat.identity(), tmpScale.set(r, 0.0002, r));
       this.districtPads?.setMatrixAt(i, tmpMatrix);
       tmpMatrix.compose(tmpPos.set(hood.hub[0], top + 0.0006, hood.hub[1]), tmpQuat.identity(), tmpScale.set(r, 1, r));
@@ -1366,6 +1477,7 @@ export class GridScene {
         mesh.material[0]?.color.copy(top);
         mesh.material[1]?.color.copy(side);
         for (const line of this.govBorders[i] ?? []) line.material.color.copy(goal.edge);
+        for (const ribbon of this.govRibbons[i] ?? []) ribbon.material.color.copy(goal.edge);
       }
     });
   }
@@ -1408,23 +1520,33 @@ export class GridScene {
     const layer = this.labelLayer;
     if (layer === null) {
       this.labels = [];
+      this.leaderSvg?.remove();
+      this.leaderSvg = null;
       return;
     }
+    const previous = this.labels.length;
     this.labels = Array.from(layer.querySelectorAll<HTMLElement>('[data-node]')).flatMap((el): LabelEntry[] => {
       const nodeId = el.dataset.node ?? '';
       const show = el.dataset.show as MapLevel | undefined;
-      const anchor = el.dataset.anchor === 'station' ? 'station' : 'area';
-      return show === undefined ? [] : [{ el, nodeId, show, anchor, gov: this.govOf(nodeId), w: 0, h: 0, transform: '', opacity: -1, shown: el.style.visibility === 'visible' }];
+      const a = el.dataset.anchor;
+      const anchor = a === 'station' || a === 'hub' || a === 'house' ? a : 'area';
+      const parent = el.dataset.parent ?? null;
+      return show === undefined ? [] : [{ el, nodeId, show, anchor, parent, gov: this.govOf(nodeId), w: 0, h: 0, transform: '', opacity: -1, shown: el.style.visibility === 'visible' }];
     });
+    if (this.leaderSvg === null || this.labels.length !== previous) this.buildLeaders(this.labels.length);
+    this.hudObserver ??= new ResizeObserver(() => this.measureHud());
+    this.hudObserver.disconnect();
+    layer.parentElement?.querySelectorAll('.map-hud').forEach((el) => this.hudObserver?.observe(el));
     this.measureLabels();
   }
 
-  /** Label sizes are read here (render / resize), never inside the frame loop. */
+  /** Label sizes and HUD rectangles are read here (render / resize), never inside the frame loop. */
   private measureLabels() {
     for (const label of this.labels) {
       label.w = label.el.offsetWidth;
       label.h = label.el.offsetHeight;
     }
+    this.measureHud();
   }
 
   /** Pulses the feeder circuit of a house (transformer → LV street line → service drop) for a few seconds. */
@@ -1497,15 +1619,17 @@ export class GridScene {
     const lateral = Math.hypot(to.x - from.x, to.z - from.z);
     const span = Math.max(from.logD, to.logD);
     const bump = Math.max(0, Math.log((lateral * 1.6) / Math.exp(span) + 1e-6));
-    const duration = MathUtils.clamp(0.85 + 0.12 * Math.abs(to.logD - from.logD) + 0.25 * bump, 0.85, 2.2) * 1000;
-    this.flight = { from, to, bump, start: performance.now(), duration, report };
+    const dive = Math.abs(to.logD - from.logD) > 0.35 && bump < 0.01;
+    const local = span <= Math.log(LEVEL_REGION_BELOW_KM * 1.1);
+    const duration = dive && local ? DIVE_MS : MathUtils.clamp(0.85 + 0.12 * Math.abs(to.logD - from.logD) + 0.25 * bump, 0.85, 2.2) * 1000;
+    this.flight = { from, to, bump, dive, start: performance.now(), duration, report };
   }
 
   /* ------------------------------------------------------------- Helpers */
   private countryDistance(): number {
     const halfW = (COUNTRY_BOUNDS.maxX - COUNTRY_BOUNDS.minX) / 2;
     const halfH = (COUNTRY_BOUNDS.maxZ - COUNTRY_BOUNDS.minZ) / 2;
-    return this.fitDistance(Math.max(halfH * 0.92, halfW / Math.max(0.3, this.camera.aspect))) * 1.28;
+    return this.fitDistance(Math.max(halfH * 0.92, halfW / Math.max(0.3, this.camera.aspect))) * 1.2;
   }
 
   private fitDistance(radius: number): number {
@@ -1541,12 +1665,34 @@ export class GridScene {
     }
     const hood = this.hoods.get(nodeId);
     if (hood !== undefined) {
-      const d = MathUtils.clamp(this.fitDistance(hood.radius + 0.03) * 0.62, 0.28, 3);
-      // Centre between hub and its lots.
-      const lots = [...this.houses.values()].filter((house) => house.node.parentId === nodeId);
-      const cx = lots.length === 0 ? hood.hub[0] : (hood.hub[0] + lots.reduce((s, h) => s + h.lot[0], 0) / lots.length) / 2;
-      const cz = lots.length === 0 ? hood.hub[1] : (hood.hub[1] + lots.reduce((s, h) => s + h.lot[1], 0) / lots.length) / 2;
-      return { x: cx, z: cz, logD: Math.log(d), az: 0, polar: flatPolar('neighborhood') };
+      // The district's origin is the hub (same world x/z as the governorate-level marker); the camera
+      // looks at the centre of the hub + lots bounding box so the whole district sits in the clear viewport.
+      let minX = hood.hub[0];
+      let maxX = hood.hub[0];
+      let minZ = hood.hub[1];
+      let maxZ = hood.hub[1];
+      for (const house of this.houses.values()) {
+        if (house.node.parentId !== nodeId) continue;
+        minX = Math.min(minX, house.lot[0]);
+        maxX = Math.max(maxX, house.lot[0]);
+        minZ = Math.min(minZ, house.lot[1]);
+        maxZ = Math.max(maxZ, house.lot[1]);
+      }
+      const cx = (minX + maxX) / 2;
+      const cz = (minZ + maxZ) / 2;
+      const reach = Math.max(Math.hypot(maxX - minX, maxZ - minZ) / 2, 0.06);
+      const d = MathUtils.clamp(this.fitDistance(reach + 0.045) * 0.8, 0.3, 3);
+      // Keep the district clear of side panels (e.g. the open Urgent Incidents list): centre it in the free width.
+      let freeRight = this.width;
+      let freeLeft = 0;
+      for (const rect of this.hudRects) {
+        if (rect.t > this.height * 0.55 || rect.b < this.height * 0.45) continue;
+        if (rect.l > this.width * 0.5) freeRight = Math.min(freeRight, rect.l);
+        else if (rect.r < this.width * 0.5) freeLeft = Math.max(freeLeft, rect.r);
+      }
+      const ndc = ((freeLeft + freeRight) / 2 - this.width / 2) / (this.width / 2);
+      const shift = -ndc * d * Math.tan(MathUtils.degToRad(FOV / 2)) * this.camera.aspect;
+      return { x: cx + shift, z: cz + d * 0.03, logD: Math.log(d), az: 0, polar: flatPolar('neighborhood') };
     }
     const house = this.houses.get(nodeId);
     if (house !== undefined) return { x: house.lot[0], z: house.lot[1], logD: Math.log(0.2), az: 0, polar: flatPolar('neighborhood') };
@@ -1902,11 +2048,19 @@ export class GridScene {
     const flight = this.flight;
     if (flight !== null) {
       const t = Math.min(1, (now - flight.start) / flight.duration);
-      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      const e = t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
+      const logD = MathUtils.lerp(flight.from.logD, flight.to.logD, e) + flight.bump * Math.sin(Math.PI * e);
+      // A dive moves the look-at point in proportion to the camera distance still to cover, so the
+      // destination keeps a steady screen position all the way in (and out again on the reverse).
+      let u = e;
+      if (flight.dive) {
+        const d0 = Math.exp(flight.from.logD);
+        u = MathUtils.clamp((d0 - Math.exp(logD)) / (d0 - Math.exp(flight.to.logD)), 0, 1);
+      }
       this.applyPose({
-        x: MathUtils.lerp(flight.from.x, flight.to.x, e),
-        z: MathUtils.lerp(flight.from.z, flight.to.z, e),
-        logD: MathUtils.lerp(flight.from.logD, flight.to.logD, e) + flight.bump * Math.sin(Math.PI * e),
+        x: MathUtils.lerp(flight.from.x, flight.to.x, u),
+        z: MathUtils.lerp(flight.from.z, flight.to.z, u),
+        logD,
         az: MathUtils.lerp(flight.from.az, flight.to.az, e),
         polar: MathUtils.lerp(flight.from.polar, flight.to.polar, e),
       });
@@ -1944,6 +2098,7 @@ export class GridScene {
     this.camera.near = Math.max(0.004, d * 0.02);
     this.camera.far = d * 40 + 600;
     this.camera.updateProjectionMatrix();
+    this.borderWidth.value = MathUtils.clamp(d * 0.0024, 0.02, 1.5);
     const fog = this.scene.fog as Fog;
     fog.near = d * 3;
     fog.far = d * 28 + 300;
@@ -1999,6 +2154,10 @@ export class GridScene {
       if (goal === undefined || lift === undefined) return;
       mesh.material[0]?.color.lerp(goal.top, kc);
       mesh.material[1]?.color.lerp(goal.side, kc);
+      for (const ribbon of this.govRibbons[i] ?? []) {
+        ribbon.material.color.lerp(goal.edge, kc);
+        ribbon.material.opacity = (i === this.focusGov && level !== 'country' ? 0.95 : 0.8) * (1 - this.weights.street * 0.85);
+      }
       for (const line of this.govBorders[i] ?? []) {
         line.material.color.lerp(goal.edge, kc);
         line.material.opacity = i === this.focusGov && level !== 'country' ? 1 : 0.85;
@@ -2015,64 +2174,81 @@ export class GridScene {
 
   /**
    * Projects HUD labels with direct DOM writes (transform/opacity only, sizes cached).
-   * Labels fade with their level weight. Colliding governorate, delegation and
-   * substation pills are nudged to a free vertical slot (Grand Tunis, clustered
-   * delegations); governorate names are never dropped. Alerting areas win slots first.
+   *
+   * Tier scoping: national = governorate names only; governorate = the focused
+   * governorate's delegation + substation pills; street = the focused district's hub
+   * and its incident / selected homes. Anchors are the real rendered tops
+   * (plateau, hub tank, roof). A 2D box solver tests every pill against the
+   * placed pills and the live HUD rectangles, tries small bounded nudges (with a
+   * 1 px leader line + anchor dot back to the true point) and hides a pill that
+   * still cannot fit instead of overprinting. Focus / alerting pills claim slots first.
    */
   private placeLabels() {
     if (this.labels.length === 0) return;
     const placed = this.placed;
     placed.length = 0;
+    const area = this.focusId === null ? null : this.areaOf(this.focusId);
     for (const label of this.labels) {
-      const weight = label.show === 'country' ? this.weights.country : label.show === 'region' ? this.weights.region : this.weights.street;
-      const gated = label.show !== 'region' || label.gov === this.focusGov;
-      if (weight < 0.05 || !gated || !this.labelPosition(label)) {
+      const weight = this.labelWeight(label);
+      if (weight < 0.05 || !this.labelActive(label, area) || !this.labelPosition(label)) {
         this.hideLabel(label);
         continue;
       }
       tmpLabel.project(this.camera);
-      if (tmpLabel.z >= 1 || Math.abs(tmpLabel.x) > 1.05 || Math.abs(tmpLabel.y) > 1.05) {
+      if (tmpLabel.z >= 1 || Math.abs(tmpLabel.x) > 1.02 || Math.abs(tmpLabel.y) > 1.02) {
         this.hideLabel(label);
         continue;
       }
       const state = this.snapshot?.nodes[label.nodeId]?.state;
-      placed.push({ x: ((tmpLabel.x + 1) / 2) * this.width, y: ((1 - tmpLabel.y) / 2) * this.height, label, alert: state !== undefined && ALERT_STATES.has(state) });
+      const rank = label.nodeId === area || label.nodeId === this.selectedHouse ? 0 : state !== undefined && ALERT_STATES.has(state) ? 1 : 2;
+      placed.push({ x: ((tmpLabel.x + 1) / 2) * this.width, y: ((1 - tmpLabel.y) / 2) * this.height, label, rank });
     }
-    placed.sort(
-      (p, q) =>
-        Number(q.label.nodeId === this.focusId) - Number(p.label.nodeId === this.focusId) ||
-        Number(q.label.show === 'country') - Number(p.label.show === 'country') ||
-        Number(q.alert) - Number(p.alert),
-    );
+    placed.sort((p, q) => p.rank - q.rank);
     const shown = this.shownBoxes;
     shown.length = 0;
-    const overlaps = (l: number, t: number, r: number, b: number) => shown.some((o) => l < o.r && r > o.l && t < o.b && b > o.t);
+    const hud = this.hudRects;
+    const W = this.width;
+    const H = this.height;
+    const collides = (l: number, t: number, r: number, b: number) =>
+      l < 2 || t < 2 || r > W - 2 || b > H - 2 || shown.some((o) => l < o.r && r > o.l && t < o.b && b > o.t) || hud.some((o) => l < o.r && r > o.l && t < o.b && b > o.t);
+    let leaders = 0;
     for (const item of placed) {
       const { label } = item;
-      const step = label.h + 3;
-      const offsets = label.show === 'neighborhood' ? [0] : [0, -step, step, -2 * step, 2 * step, -3 * step, 3 * step];
-      let dy: number | null = null;
-      for (const offset of offsets) {
-        const y = item.y + offset;
-        if (!overlaps(item.x - label.w / 2 - 2, y - label.h - 2, item.x + label.w / 2 + 2, y + 2)) {
-          dy = offset;
+      const pw = label.w + 4;
+      const ph = label.h + 3;
+      // Candidate nudges, nearest first, bounded (≤ 3 rows, one column either side).
+      const reach = label.show === 'country' ? 4 : 3;
+      const slots: [number, number][] = [[0, 0]];
+      for (let k = 1; k <= reach; k += 1) {
+        const dy = k * (label.h + 4);
+        const dx = label.w * 0.5 + 8 + (k - 1) * 8;
+        slots.push([0, -dy], [0, dy], [dx, -dy], [-dx, -dy], [dx, dy], [-dx, dy]);
+        if (k === 1) slots.push([dx, 0], [-dx, 0]);
+      }
+      slots.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+      let slot: [number, number] | null = null;
+      for (const candidate of slots) {
+        const cx = item.x + candidate[0];
+        const bottom = item.y + candidate[1] - LABEL_LIFT;
+        if (!collides(cx - pw / 2, bottom - ph, cx + pw / 2, bottom + 1)) {
+          slot = candidate;
           break;
         }
       }
-      if (dy === null && label.show === 'country') dy = 0;
-      if (dy === null) {
+      if (slot === null) {
         this.hideLabel(label);
         continue;
       }
-      const y = item.y + dy;
-      shown.push({ l: item.x - label.w / 2 - 2, t: y - label.h - 2, r: item.x + label.w / 2 + 2, b: y + 2 });
-      const transform = `translate3d(${item.x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      const lx = item.x + slot[0];
+      const ly = item.y + slot[1];
+      const bottom = ly - LABEL_LIFT;
+      shown.push({ l: lx - pw / 2, t: bottom - ph, r: lx + pw / 2, b: bottom + 1 });
+      const transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0) translate(-50%, -100%)`;
       if (transform !== label.transform) {
         label.transform = transform;
         label.el.style.transform = transform;
       }
-      const weight = label.show === 'country' ? this.weights.country : label.show === 'region' ? this.weights.region : this.weights.street;
-      const opacity = Math.round(MathUtils.clamp((weight - 0.05) / 0.6, 0, 1) * 20) / 20;
+      const opacity = Math.round(MathUtils.clamp((this.labelWeight(label) - 0.05) / 0.6, 0, 1) * 20) / 20;
       if (opacity !== label.opacity) {
         label.opacity = opacity;
         label.el.style.opacity = String(opacity);
@@ -2081,7 +2257,23 @@ export class GridScene {
         label.shown = true;
         label.el.style.visibility = 'visible';
       }
+      // Nudged pill: crisp leader + dot back to the true geographic point.
+      if (slot[0] !== 0 || slot[1] !== 0) this.drawLeader(leaders++, item.x, item.y, lx - label.w / 2, bottom - label.h, lx + label.w / 2, bottom, opacity);
     }
+    for (let i = leaders; i < this.leaderUsed; i += 1) this.leaderOff(i);
+    this.leaderUsed = leaders;
+  }
+
+  private labelWeight(label: LabelEntry): number {
+    return label.show === 'country' ? this.weights.country : label.show === 'region' ? this.weights.region : this.weights.street;
+  }
+
+  /** Strict tier scoping: which labels may exist at the current focus. */
+  private labelActive(label: LabelEntry, area: NodeId | null): boolean {
+    if (label.show === 'country') return true;
+    if (label.show === 'region') return label.gov === this.focusGov;
+    if (label.anchor === 'house') return label.parent === area || label.nodeId === this.selectedHouse;
+    return label.nodeId === area;
   }
 
   private hideLabel(label: LabelEntry) {
@@ -2090,17 +2282,93 @@ export class GridScene {
     label.el.style.visibility = 'hidden';
   }
 
-  /** Writes the label's world anchor into `tmpLabel`; false when it has none. */
+  private drawLeader(i: number, ax: number, ay: number, l: number, t: number, r: number, b: number, opacity: number) {
+    const entry = this.leaders[i];
+    if (entry === undefined) return;
+    entry.line.setAttribute('x1', ax.toFixed(1));
+    entry.line.setAttribute('y1', ay.toFixed(1));
+    entry.line.setAttribute('x2', MathUtils.clamp(ax, l, r).toFixed(1));
+    entry.line.setAttribute('y2', MathUtils.clamp(ay, t, b).toFixed(1));
+    entry.dot.setAttribute('cx', ax.toFixed(1));
+    entry.dot.setAttribute('cy', ay.toFixed(1));
+    entry.line.style.opacity = String(opacity);
+    entry.dot.style.opacity = String(opacity);
+    entry.line.style.display = '';
+    entry.dot.style.display = '';
+  }
+
+  private leaderOff(i: number) {
+    const entry = this.leaders[i];
+    if (entry === undefined) return;
+    entry.line.style.display = 'none';
+    entry.dot.style.display = 'none';
+  }
+
+  /** (Re)builds the leader-line overlay (one SVG, pooled lines and dots). */
+  private buildLeaders(count: number) {
+    this.leaderSvg?.remove();
+    this.leaders = [];
+    this.leaderUsed = 0;
+    const layer = this.labelLayer;
+    if (layer === null || layer.parentElement === null) {
+      this.leaderSvg = null;
+      return;
+    }
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'map-leaders');
+    svg.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < count; i += 1) {
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('class', 'map-leader-line');
+      const dot = document.createElementNS(ns, 'circle');
+      dot.setAttribute('class', 'map-leader-dot');
+      dot.setAttribute('r', '2.5');
+      line.style.display = 'none';
+      dot.style.display = 'none';
+      svg.append(line, dot);
+      this.leaders.push({ line, dot });
+    }
+    layer.parentElement.insertBefore(svg, layer);
+    this.leaderSvg = svg;
+  }
+
+  /** Live HUD rectangles in label-layer pixels (read on layout change, never per frame). */
+  private measureHud() {
+    const layer = this.labelLayer;
+    this.hudRects = [];
+    if (layer === null || layer.parentElement === null) return;
+    const origin = layer.getBoundingClientRect();
+    layer.parentElement.querySelectorAll<HTMLElement>('.map-hud').forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
+      this.hudRects.push({ l: rect.left - origin.left - 6, t: rect.top - origin.top - 6, r: rect.right - origin.left + 6, b: rect.bottom - origin.top + 6 });
+    });
+  }
+
+  /** Writes the label's world anchor (the real rendered top of what it names) into `tmpLabel`. */
   private labelPosition(label: LabelEntry): boolean {
+    if (label.anchor === 'house') {
+      const house = this.houses.get(label.nodeId);
+      if (house === undefined) return false;
+      tmpLabel.set(house.lot[0], this.topOf(house.gov) + house.bodyH + ROOF_H + 0.0015, house.lot[1]);
+      return true;
+    }
+    if (label.anchor === 'hub') {
+      const hood = this.hoods.get(label.nodeId);
+      if (hood === undefined) return false;
+      tmpLabel.set(hood.hub[0], this.topOf(hood.gov) + TRANSFORMER_H + 0.002, hood.hub[1]);
+      return true;
+    }
     const region = this.regions.get(label.nodeId);
     if (region !== undefined) {
-      if (label.anchor === 'station') tmpLabel.set(region.station[0], this.topOf(region.gov) + 1.9 * this.hwScale(region.gov), region.station[1]);
-      else tmpLabel.set(region.center[0], this.topOf(region.gov) + (this.govMeshes[region.gov]?.position.y ?? 0) + 1, region.center[1]);
+      if (label.anchor === 'station') tmpLabel.set(region.station[0], this.topOf(region.gov) + 1.6 * this.hwScale(region.gov), region.station[1]);
+      else tmpLabel.set(region.center[0], this.topOf(region.gov) + (this.govMeshes[region.gov]?.position.y ?? 0) + 0.4, region.center[1]);
       return true;
     }
     const hood = this.hoods.get(label.nodeId);
     if (hood !== undefined) {
-      tmpLabel.set(hood.hub[0], this.topOf(hood.gov) + 1.6 * this.hwScale(hood.gov), hood.hub[1]);
+      tmpLabel.set(hood.hub[0], this.topOf(hood.gov) + 1.1 * this.hwScale(hood.gov), hood.hub[1]);
       return true;
     }
     return false;

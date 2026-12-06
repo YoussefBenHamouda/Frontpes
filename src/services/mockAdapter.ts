@@ -297,7 +297,7 @@ function rollUp(id: NodeId, level: AreaNode['level'], name: string, parentId: No
     totalLoadKw: round(load, 1),
     greenGenerationKw: round(green, 1),
     capacityKw: round(houses.length * CAPACITY_KW_PER_HOUSE, 1),
-    provenance: 'measured',
+    provenance: 'simulated',
   };
 }
 
@@ -1039,7 +1039,7 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
         greenGenerationKw: round(green, 1),
         exportingHouses: exporting,
         openIncidents,
-        provenance: 'measured',
+        provenance: 'simulated',
       };
       return aggregate;
     },
@@ -1059,7 +1059,7 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
       const off = houses.filter((node) => node.state === 'power_off').length;
       const confirmed = houses.filter((node) => node.state === 'confirmed_fault' || node.state === 'power_off').length;
       const level: RegionalStatus['level'] = off / Math.max(1, houses.length) >= 0.25 ? 'outage' : confirmed > 0 ? 'disturbed' : 'normal';
-      return { regionId, regionName: region.name, level, updatedAt: snapshot.generatedAt, provenance: 'measured' };
+      return { regionId, regionName: region.name, level, updatedAt: snapshot.generatedAt, provenance: 'simulated' };
     },
 
     async getClientKpis(houseId) {

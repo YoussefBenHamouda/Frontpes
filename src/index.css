@@ -1529,6 +1529,9 @@
     .map-note { bottom: 2.75rem; max-width: calc(100% - 4.5rem); }
     .map-controls { bottom: 2.75rem; }
     .map-hud-row { bottom: 15rem; }
+    /* Phones: the right column spans the row so search, view switch and legend share one line. */
+    .map-hud-row > .map-hud-right { width: 100%; align-items: stretch; }
+    .map-hud-right > .map-incidents:not(.is-open) { align-self: flex-end; }
   }
 
   /* Labels projected by the scene every frame (transform only). */
@@ -1553,6 +1556,10 @@
   .map-stats dd { font-size: 0.8125rem; font-weight: 600; color: var(--ink); }
   @media (min-width: 40rem) { .map-stats { grid-template-columns: repeat(4, auto); } }
   .map-label-station { color: var(--primary); border-color: var(--map-glow); font-size: 0.6875rem; }
+  .map-label-house { font-size: 0.625rem; padding: 0.125rem 0.4375rem 0.125rem 0.3125rem; border-color: var(--tone-stroke); }
+  .map-leaders { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; overflow: visible; }
+  .map-leader-line { stroke: var(--ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
+  .map-leader-dot { fill: var(--ink); }
   .map-label-dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--tone-fill); }
   .map-label-icon {
     display: inline-flex; align-items: center; justify-content: center;

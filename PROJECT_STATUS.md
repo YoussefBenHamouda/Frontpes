@@ -269,3 +269,10 @@ Approved plan: Phase 1 Global + Login, Phase 2 Client portal, Phase 3 Supervisor
 
 - Visual review of Stage 2 on a real 60 Hz display (the preview pane throttles frames).
 
+
+## v4 follow-up (2026-12-06)
+- 3D map: interior label poles, zone clipping, tier-clamped wheel zoom, Back button and backdrop step-out, camera clearance fix, ribbon borders, sideways label packing, district dressing and sub-zone stats (with typed MV/LV `TransformerInfo`).
+- Palette: warm stone light / neutral graphite dark tokens in `src/index.css`.
+- Data honesty: area roll-ups, area aggregates, regional status and the capacity chart header are now `simulated`. House meter, consumption and client KPI series stay `measured` by contract (a live backend would report them); the demo adapter still generates their values.
+- Phones: map HUD compacted at 375px; no horizontal overflow.
+- Open: real delegation polygons, quarter/street-block service layer, Arabic/RTL, tests, `gridScene.ts` split. See `docs/SITE_AUDIT_AND_CRITIQUE.md`.

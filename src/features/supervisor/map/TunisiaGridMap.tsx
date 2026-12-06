@@ -10,7 +10,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeft, Box, Home, Layers, Minus, Plus, Square, Sun, X, Zap } from 'lucide-react';
-import type { AreaNode, BreadcrumbItem, GridSnapshot, NodeId, NodeState } from '@/types';
+import type { AreaNode, BreadcrumbItem, GridSnapshot, HouseNode, NodeId, NodeState } from '@/types';
 import { NODE_STATES } from '@/types';
 import { MOBILE_QUERY } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n/useT';
@@ -181,6 +181,14 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
 
   const regions = useMemo(() => Object.values(snapshot.nodes).filter((node): node is AreaNode => node.level === 'region'), [snapshot]);
   const hoods = useMemo(() => Object.values(snapshot.nodes).filter((node): node is AreaNode => node.level === 'neighborhood'), [snapshot]);
+  // Street level labels only alerting / incident homes (and the selected one); the scene scopes them to the focused district.
+  const streetHouses = useMemo(
+    () =>
+      Object.values(snapshot.nodes).filter(
+        (node): node is HouseNode => node.level === 'house' && (node.id === selectedHouseId || node.activeIncidentId !== null || node.state !== 'normal' && node.state !== 'prosumer_exporting'),
+      ),
+    [snapshot, selectedHouseId],
+  );
 
   const activate = (nodeId: NodeId) => {
     const node = snapshot.nodes[nodeId];
@@ -303,6 +311,42 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
             </button>
           );
         })}
+        {/* Street level: the focused district's transformer hub, then its alerting homes. */}
+        {hoods.map((node) => (
+          <button
+            key={`${node.id}:hub`}
+            type="button"
+            data-node={node.id}
+            data-show="neighborhood"
+            data-anchor="hub"
+            className="map-label map-label-station focus-ring"
+            tabIndex={-1}
+            onClick={() => activate(node.id)}
+            aria-label={place(node.name)}
+          >
+            <Zap aria-hidden="true" className="size-3" />
+            {place(node.name)}
+            {node.transformer === undefined ? null : <span className="map-label-load numeric">{t('unit.kvaValue', { value: node.transformer.ratingKva })}</span>}
+          </button>
+        ))}
+        {streetHouses.map((node) => (
+          <button
+            key={`${node.id}:house`}
+            type="button"
+            data-node={node.id}
+            data-show="neighborhood"
+            data-anchor="house"
+            data-parent={node.parentId ?? undefined}
+            data-tone={node.state}
+            className="map-label map-label-house focus-ring"
+            tabIndex={-1}
+            onClick={() => activate(node.id)}
+            aria-label={`${place(node.name)}: ${t(`nodeState.${node.state}`)}`}
+          >
+            <span className="map-label-dot" aria-hidden="true" />
+            {place(node.name)}
+          </button>
+        ))}
       </div>
 
       {/* HUD: breadcrumb + level (left), search + view + legend (right). */}
@@ -339,8 +383,8 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
           )}
         </div>
         <div className="map-hud-right">
-          <div className="relative flex flex-wrap items-start justify-end gap-2">
-            <div className="map-hud p-1">{search}</div>
+          <div className="relative flex w-full items-start justify-end gap-2 sm:w-auto sm:flex-wrap">
+            <div className="map-hud min-w-0 flex-1 p-1 sm:flex-none">{search}</div>
             <div className="map-hud p-1">{viewSwitch}</div>
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import type { DemoUser, DemoUserId } from '@/types';
 import { DEFAULT_SECTION, isSectionAllowed, type AppSection } from '@/app/navigation';
 import { useDataQuery } from '@/hooks/useDataQuery';
@@ -8,19 +8,21 @@ import { selectPreferences, selectSession, useDemoStore } from '@/store/useDemoS
 import { AppShell } from '@/components/shell/AppShell';
 import { LoginScreen } from '@/components/shell/LoginScreen';
 import { LoadingBlock, QueryBoundary } from '@/components/ui/Feedback';
-import { ClientHome } from '@/features/client/ClientHome';
-import { ConsumptionPage } from '@/features/client/ConsumptionPage';
-import { GreenAdvisorPage } from '@/features/client/GreenAdvisorPage';
-import { AssistancePage } from '@/features/client/AssistancePage';
-import { EnergyReportPage } from '@/features/client/EnergyReportPage';
-import { GridPage } from '@/features/supervisor/grid/GridPage';
-import { CapacityPage } from '@/features/supervisor/CapacityPage';
-import { IncidentsPage } from '@/features/supervisor/IncidentsPage';
-import { IncidentDetailPage } from '@/features/supervisor/IncidentDetailPage';
-import { PipelinePage } from '@/features/admin/PipelinePage';
-import { MonitoringPage } from '@/features/admin/MonitoringPage';
-import { AuditPage } from '@/features/admin/AuditPage';
-import { SimulationPage } from '@/features/simulation/SimulationPage';
+
+/* Pages are loaded on demand so each portal only downloads its own code. */
+const ClientHome = lazy(() => import('@/features/client/ClientHome').then((m) => ({ default: m.ClientHome })));
+const ConsumptionPage = lazy(() => import('@/features/client/ConsumptionPage').then((m) => ({ default: m.ConsumptionPage })));
+const GreenAdvisorPage = lazy(() => import('@/features/client/GreenAdvisorPage').then((m) => ({ default: m.GreenAdvisorPage })));
+const AssistancePage = lazy(() => import('@/features/client/AssistancePage').then((m) => ({ default: m.AssistancePage })));
+const EnergyReportPage = lazy(() => import('@/features/client/EnergyReportPage').then((m) => ({ default: m.EnergyReportPage })));
+const GridPage = lazy(() => import('@/features/supervisor/grid/GridPage').then((m) => ({ default: m.GridPage })));
+const CapacityPage = lazy(() => import('@/features/supervisor/CapacityPage').then((m) => ({ default: m.CapacityPage })));
+const IncidentsPage = lazy(() => import('@/features/supervisor/IncidentsPage').then((m) => ({ default: m.IncidentsPage })));
+const IncidentDetailPage = lazy(() => import('@/features/supervisor/IncidentDetailPage').then((m) => ({ default: m.IncidentDetailPage })));
+const PipelinePage = lazy(() => import('@/features/admin/PipelinePage').then((m) => ({ default: m.PipelinePage })));
+const MonitoringPage = lazy(() => import('@/features/admin/MonitoringPage').then((m) => ({ default: m.MonitoringPage })));
+const AuditPage = lazy(() => import('@/features/admin/AuditPage').then((m) => ({ default: m.AuditPage })));
+const SimulationPage = lazy(() => import('@/features/simulation/SimulationPage').then((m) => ({ default: m.SimulationPage })));
 
 export interface PageProps {
   readonly user: DemoUser;
@@ -32,11 +34,11 @@ function Page({ section, param, ...props }: PageProps & { readonly section: AppS
     case 'home':
       return <ClientHome {...props} />;
     case 'consumption':
-      return <ConsumptionPage {...props} />;
+      return <ConsumptionPage {...props} viewParam={param} />;
     case 'advisor':
       return <GreenAdvisorPage {...props} />;
     case 'assistance':
-      return <AssistancePage {...props} />;
+      return <AssistancePage {...props} requestParam={param} />;
     case 'report':
       return <EnergyReportPage {...props} />;
     case 'grid':
@@ -81,8 +83,10 @@ function AuthenticatedApp({ userId }: { readonly userId: DemoUserId }) {
         const section = route.section as AppSection;
         const navigate = (next: AppSection, param: string | null = null) => navigateHash(next, param);
         return (
-          <AppShell user={user} section={section} onNavigate={(next) => navigate(next)}>
-            <Page key={`${user.id}:${scrollKey}`} user={user} navigate={navigate} section={section} param={route.param} />
+          <AppShell user={user} section={section} onNavigate={(next, param) => navigate(next, param ?? null)}>
+            <Suspense fallback={<LoadingBlock lines={6} />}>
+              <Page key={`${user.id}:${scrollKey}`} user={user} navigate={navigate} section={section} param={route.param} />
+            </Suspense>
           </AppShell>
         );
       }}

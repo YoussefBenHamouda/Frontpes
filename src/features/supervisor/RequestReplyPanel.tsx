@@ -33,7 +33,7 @@ export function RequestReplyPanel({ request, actor }: { readonly request: Client
   };
 
   return (
-    <div className="mt-4 space-y-3 border-t border-line pt-4">
+    <div className="mt-4 space-y-3 border-t border-line-subtle pt-4">
       <Field label={t('reply.noteLabel')} hint={t('reply.noteHint')} error={touched && missing ? t('reply.noteMissing') : null}>
         {({ id, describedBy, invalid }) => (
           <TextArea id={id} value={note} onChange={setNote} rows={3} maxLength={1000} describedBy={describedBy} invalid={invalid} placeholder={t('reply.notePlaceholder')} required />

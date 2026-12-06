@@ -48,17 +48,17 @@ export function GridLegend({ counts }: { readonly counts: NodeStateCounts }) {
           const spec = NODE_STATE_SPEC[state];
           const Icon = spec.icon;
           return (
-            <li key={state} className="flex items-center justify-between gap-2 rounded-lg px-1 py-1">
-              <span className="flex min-w-0 items-center gap-2.5">
-                <span data-tone={state} className="tone-solid tone-border inline-flex size-6 shrink-0 items-center justify-center rounded-full border-2">
+            <li key={state} className="flex items-start justify-between gap-2 rounded-lg px-1 py-1.5">
+              <span className="flex min-w-0 items-start gap-2.5">
+                <span data-tone={state} className="tone-solid tone-border mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full border-2">
                   <Icon aria-hidden="true" className="size-3.5" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-sm text-ink">{t(`nodeState.${state}`)}</span>
-                  <span className="block truncate text-xs text-ink-subtle">{t(`nodeState.${state}.hint`)}</span>
+                  <span className="block text-sm font-medium text-ink">{t(`nodeState.${state}`)}</span>
+                  <span className="block text-xs leading-snug text-ink-subtle">{t(`nodeState.${state}.hint`)}</span>
                 </span>
               </span>
-              <span className="text-sm font-semibold tabular-nums text-ink">{counts[state]}</span>
+              <span className="pt-0.5 text-sm font-semibold numeric text-ink">{counts[state]}</span>
             </li>
           );
         })}
@@ -88,7 +88,7 @@ export function GridStatsBar({ aggregate, name }: { readonly aggregate: AreaAggr
     { icon: ClipboardList, label: t('grid.stats.openIncidents'), value: aggregate === undefined ? '—' : fmt.number(aggregate.openIncidents, 0) },
   ];
   return (
-    <section aria-label={t('grid.stats.aria', { name })} className="card px-4 py-3">
+    <section aria-label={t('grid.stats.aria', { name })} className="border-y border-line-subtle py-3.5">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
           {items.map((item) => {
@@ -99,7 +99,7 @@ export function GridStatsBar({ aggregate, name }: { readonly aggregate: AreaAggr
                   <Icon aria-hidden="true" className="size-3.5" />
                   {item.label}
                 </dt>
-                <dd className="mt-0.5 break-words text-base font-semibold tabular-nums text-ink">{item.value}</dd>
+                <dd className="mt-0.5 break-words text-base font-semibold numeric text-ink">{item.value}</dd>
               </div>
             );
           })}
@@ -121,19 +121,19 @@ export function GridListView({
   readonly onDrill: (nodeId: NodeId) => void;
   readonly onOpenHouse: (nodeId: NodeId) => void;
 }) {
-  const { t, fmt } = useT();
+  const { t, fmt, place } = useT();
   const children = focus.childIds.map((id) => snapshot.nodes[id]).filter((node): node is GridNode => node !== undefined);
   return (
-    <ul className="divide-y divide-line" aria-label={t('grid.listAria')}>
+    <ul className="row-list" aria-label={t('grid.listAria')}>
       {children.map((node) => (
         <li key={node.id}>
           <button
             type="button"
             onClick={() => (node.level === 'house' ? onOpenHouse(node.id) : onDrill(node.id))}
-            className="flex min-h-14 w-full items-center gap-3 px-2 py-3 text-left transition-colors hover:bg-surface-muted focus-ring"
+            className="row-hover flex min-h-14 w-full items-center gap-3 px-2 py-3 text-left focus-ring"
           >
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold text-ink">{node.name}</span>
+              <span className="block truncate font-semibold text-ink">{place(node.name)}</span>
               <span className="block truncate text-xs text-ink-muted">
                 {node.level === 'house'
                   ? node.telemetry.activePowerKw === null

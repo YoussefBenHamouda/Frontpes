@@ -6,18 +6,24 @@ import { cn } from '@/lib/cn';
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success';
 type Size = 'sm' | 'md';
 
+/** Colour is reserved for intent: one solid primary per view, neutrals elsewhere. */
 const VARIANTS: Readonly<Record<Variant, string>> = {
-  primary: 'bg-primary text-primary-fg hover:bg-primary-hover border border-transparent shadow-card',
-  secondary: 'bg-surface text-ink border border-line hover:border-line-strong hover:bg-surface-muted',
-  ghost: 'bg-transparent text-ink-muted border border-transparent hover:bg-surface-muted hover:text-ink',
-  danger: 'bg-danger text-danger-fg border border-transparent hover:opacity-90 shadow-card',
-  success: 'bg-success text-surface border border-transparent hover:opacity-90 shadow-card',
+  primary: 'bg-primary text-primary-fg border border-transparent shadow-card hover:bg-primary-hover active:bg-primary-press',
+  secondary: 'bg-surface text-ink border border-line shadow-card hover:border-line-strong hover:bg-surface-hover',
+  ghost: 'bg-transparent text-ink-muted border border-transparent hover:bg-surface-hover hover:text-ink',
+  danger: 'bg-danger text-danger-fg border border-transparent shadow-card hover:brightness-95',
+  success: 'bg-success text-success-fg border border-transparent shadow-card hover:brightness-95',
 };
 
 const SIZES: Readonly<Record<Size, string>> = {
-  sm: 'min-h-9 px-3 text-sm gap-1.5 max-md:min-h-11',
+  sm: 'min-h-9 px-3 text-[0.8125rem] gap-1.5 max-md:min-h-11',
   md: 'min-h-11 px-4 text-sm gap-2',
 };
+
+const BASE =
+  'inline-flex select-none items-center justify-center rounded-lg font-medium tracking-[-0.005em] focus-ring ' +
+  'transition-[background-color,border-color,color,box-shadow,transform,filter] active:scale-[0.98] motion-reduce:active:scale-100 ' +
+  'disabled:pointer-events-none disabled:opacity-50';
 
 interface ButtonProps {
   readonly children: ReactNode;
@@ -52,8 +58,7 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading}
       className={cn(
-        'inline-flex select-none items-center justify-center rounded-lg font-semibold transition-colors focus-ring',
-        'disabled:opacity-50',
+        BASE,
         VARIANTS[variant],
         SIZES[size],
         className,
@@ -92,13 +97,13 @@ export function IconButton({ label, icon: Icon, onClick, className, disabled = f
       aria-pressed={pressed}
       className={cn(
         'inline-flex size-10 items-center justify-center rounded-lg border border-transparent text-ink-muted transition-colors',
-        'hover:bg-surface-muted hover:text-ink focus-ring disabled:opacity-40 max-md:size-11',
-        pressed === true && 'bg-primary-soft text-primary',
+        'hover:bg-surface-hover hover:text-ink focus-ring disabled:opacity-40 max-md:size-11',
+        pressed === true && 'border-line bg-primary-soft text-primary',
         className,
       )}
       {...aria}
     >
-      <Icon aria-hidden="true" className="size-5" />
+      <Icon aria-hidden="true" className="size-[1.125rem]" strokeWidth={1.75} />
     </button>
   );
 }

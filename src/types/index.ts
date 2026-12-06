@@ -175,6 +175,56 @@ export interface HouseTelemetry {
   readonly provenance: Provenance;
 }
 
+/**
+ * Map position of a node (WGS84).
+ * - approximate:  a real place (delegation centre, substation site), positioned approximately
+ * - illustrative: a generated layout (house lots, street blocks); there is no real street geometry
+ */
+export interface NodeGeo {
+  readonly lng: number;
+  readonly lat: number;
+  readonly placement: 'approximate' | 'illustrative';
+}
+
+/** Dominant energy character of a governorate, which drives its demo load and solar profile. */
+export const REGION_ENERGY_PROFILES = ['urban_commercial', 'industrial_port', 'solar_prosumer', 'agri_residential'] as const;
+export type RegionEnergyProfile = (typeof REGION_ENERGY_PROFILES)[number];
+
+/** Contract-level class of a connection, set from the meter contract rather than inferred from load. */
+export const HOUSE_LOAD_CLASSES = ['standard', 'high_load', 'prosumer'] as const;
+export type HouseLoadClass = (typeof HOUSE_LOAD_CLASSES)[number];
+
+/**
+ * Street block a house lot belongs to: lots are grouped along short street
+ * segments so a map can place them in rows facing a street (illustrative).
+ */
+export interface StreetBlockRef {
+  readonly blockId: string;
+  /** Street bearing in degrees clockwise from north. */
+  readonly bearingDeg: number;
+  /** 0 = lots on the left of the street, 1 = lots on the right. */
+  readonly side: 0 | 1;
+  /** Lot order along the street, starting at 0. */
+  readonly slot: number;
+}
+
+/** Feeding infrastructure for an area (illustrative topology, named after its place). */
+export interface FeederInfo {
+  readonly substationName: string;
+  readonly substationGeo: NodeGeo;
+  readonly feederId: string;
+}
+
+/**
+ * MV/LV distribution transformer serving a neighbourhood (illustrative: the
+ * rating is the smallest standard size covering the area's rated capacity).
+ */
+export interface TransformerInfo {
+  readonly transformerId: string;
+  readonly ratingKva: number;
+  readonly kind: 'mv_lv';
+}
+
 interface GridNodeBase {
   readonly id: NodeId;
   readonly level: NodeLevel;
@@ -184,6 +234,8 @@ interface GridNodeBase {
   readonly childIds: readonly NodeId[];
   /** Houses: own state. Areas: rolled-up worst state by NODE_STATE_SEVERITY. */
   readonly state: NodeState;
+  /** Map position; optional so a backend can omit it. */
+  readonly geo?: NodeGeo;
 }
 
 export interface HouseNode extends GridNodeBase {
@@ -194,10 +246,20 @@ export interface HouseNode extends GridNodeBase {
   readonly installedPvKwp: number | null;
   readonly telemetry: HouseTelemetry;
   readonly activeIncidentId: IncidentId | null;
+  readonly loadClass?: HouseLoadClass;
+  readonly block?: StreetBlockRef;
 }
 
 export interface AreaNode extends GridNodeBase {
   readonly level: AreaLevel;
+  /** Regions only: ISO 3166-2:TN code, e.g. "TN-61". */
+  readonly isoCode?: string;
+  /** Regions only. */
+  readonly energyProfile?: RegionEnergyProfile;
+  /** Regions: main substation. Neighbourhoods: the feeder that supplies them. */
+  readonly feeder?: FeederInfo;
+  /** Neighbourhoods only: the MV/LV transformer feeding the street blocks. */
+  readonly transformer?: TransformerInfo;
   readonly houseCount: number;
   readonly stateCounts: NodeStateCounts;
   /** Sum of child import power (feeder telemetry). */
@@ -211,10 +273,22 @@ export interface AreaNode extends GridNodeBase {
 
 export type GridNode = HouseNode | AreaNode;
 
+/**
+ * Where a dataset comes from. `demo_seed` marks the deterministic frontend
+ * demo data served by the mock adapter. A real backend reports `live`.
+ */
+export interface DatasetInfo {
+  readonly origin: 'demo_seed' | 'live';
+  /** Seed of the deterministic generator; `null` for live data. */
+  readonly seed: number | null;
+  readonly version: string;
+}
+
 export interface GridSnapshot {
   readonly generatedAt: IsoDateTime;
   readonly rootId: NodeId;
   readonly nodes: Readonly<Record<NodeId, GridNode>>;
+  readonly dataset?: DatasetInfo;
 }
 
 export interface BreadcrumbItem {
@@ -314,26 +388,49 @@ export interface ConsumptionSeries {
 
 /* --- Green Energy Advisor (educational simulator) ----------------------- */
 
-export const SOLAR_CAPACITY_OPTIONS_KWP = [3, 5, 8] as const;
-export type SolarCapacityKwp = (typeof SOLAR_CAPACITY_OPTIONS_KWP)[number];
+/** Panels on the roof: free choice, presets are only shortcuts. */
+export const PANEL_COUNT_RANGE = { min: 0, max: 24, step: 1 } as const;
+export const PANEL_COUNT_PRESETS = [6, 12, 18] as const;
 
-export const BATTERY_SIZE_RANGE_KWH = { min: 5, max: 15, step: 1 } as const;
+export const PANEL_WATTAGES = [400, 450, 550] as const;
+export type PanelWattage = (typeof PANEL_WATTAGES)[number];
+
+/** Typical module footprint (m²) for each rating. */
+export const PANEL_AREA_M2: Readonly<Record<PanelWattage, number>> = { 400: 1.95, 450: 2.1, 550: 2.58 };
+
+export const ROOF_ORIENTATIONS = ['south', 'south_east_west', 'east_west'] as const;
+export type RoofOrientation = (typeof ROOF_ORIENTATIONS)[number];
+
+export const BATTERY_SIZE_RANGE_KWH = { min: 0, max: 30, step: 1 } as const;
 
 export interface SolarAdvisorInput {
-  readonly capacityKwp: SolarCapacityKwp;
+  /** Clamped to PANEL_COUNT_RANGE. */
+  readonly panelCount: number;
+  readonly panelWattage: PanelWattage;
+  readonly orientation: RoofOrientation;
   readonly batteryEnabled: boolean;
   /** Ignored when `batteryEnabled` is false; clamped to BATTERY_SIZE_RANGE_KWH. */
   readonly batteryKwh: number;
 }
 
-/** Indicative, educational estimate only — always badged "Estimated". */
+/** Indicative, educational estimate only — always badged "Estimated". No costs or tariffs. */
 export interface SolarAdvisorEstimate {
   readonly input: SolarAdvisorInput;
+  readonly capacityKwp: number;
+  readonly panelAreaM2: number;
   readonly annualProductionKwh: number;
+  /** Solar used by the home as it is produced. */
+  readonly directSelfUseKwh: number;
+  /** Solar stored in the battery and used later by the home. */
+  readonly batteryToHomeKwh: number;
+  readonly exportKwh: number;
+  readonly gridImportKwh: number;
   readonly selfConsumptionPct: number;
+  /** Share of the 18:00–22:00 household use covered by solar or the battery. */
+  readonly eveningCoveragePct: number;
   readonly co2AvoidedKgPerYear: number;
-  /** The household's own measured annual consumption used as the basis, if known. */
-  readonly basisAnnualConsumptionKwh: number | null;
+  /** The household's typical annual consumption used as the basis (derived from meter readings). */
+  readonly basisAnnualConsumptionKwh: number;
   readonly provenance: Extract<Provenance, 'estimated'>;
 }
 
@@ -866,4 +963,256 @@ export interface TriggeredScenario {
   readonly triggeredBy: DemoUserId;
   readonly incidentId: IncidentId;
   readonly affectedNodeIds: readonly NodeId[];
+}
+
+/* ========================================================================= */
+/* Tiered grid hierarchy (map drill-down)                                    */
+/* National → dispatch region → governorate → delegation → sector → street. */
+/* Everything here is generated demo data: provenance is always `simulated`. */
+/* ========================================================================= */
+
+export const DISPATCH_REGION_IDS = ['grand_tunis', 'nord_est', 'nord_ouest', 'centre_est', 'centre_ouest', 'sud_est', 'sud_ouest'] as const;
+export type DispatchRegionId = (typeof DISPATCH_REGION_IDS)[number];
+
+export const GOVERNORATE_ARCHETYPES = ['urban_dense', 'coastal_suburban', 'interior_rural', 'saharan_oasis'] as const;
+export type GovernorateArchetype = (typeof GOVERNORATE_ARCHETYPES)[number];
+
+export const CONNECTIVITY_STATUSES = ['smart_ami', 'legacy_electrified', 'unconnected'] as const;
+export type ConnectivityStatus = (typeof CONNECTIVITY_STATUSES)[number];
+
+/**
+ * Operational status of a map territory (region, governorate, delegation, sector), shown as the
+ * 3D surface colour: critical (fault / outage / overload), warning (anomaly / stress), nominal,
+ * and two no-telemetry tones (legacy meters, unconnected). Rolled up from the leaves by
+ * `rollUpTierStatus` in src/lib/tierStatus.ts; always simulated in the demo.
+ */
+export const TIER_STATUSES = ['critical', 'warning', 'nominal', 'legacy', 'unconnected'] as const;
+export type TierStatus = (typeof TIER_STATUSES)[number];
+
+export const BUILDING_KINDS = ['residential_tower', 'residential_block', 'townhouse', 'villa', 'commercial', 'farmhouse', 'oasis_house', 'workshop'] as const;
+export type BuildingKind = (typeof BUILDING_KINDS)[number];
+
+export type TransmissionKv = 400 | 225 | 150 | 90;
+export type DistributionKv = 30 | 15 | 10;
+export type SimulatedOnly = Extract<Provenance, 'simulated'>;
+
+export interface TierCounts {
+  readonly delegations: number;
+  readonly sectors: number;
+  readonly buildings: number;
+}
+
+/** Illustrative position of a child inside its parent's polygon (a backend may send real geometry instead). */
+export interface PolarAnchor {
+  /** Degrees clockwise from north, seen from the parent's visual centre. */
+  readonly angleDeg: number;
+  /** 0 = parent centre, 1 = parent boundary. */
+  readonly reach: number;
+}
+
+/** Number of child territories (or sectors) per operational status. */
+export type TierStatusCounts = Readonly<Record<TierStatus, number>>;
+
+/**
+ * Aggregates a territory exposes for its hover card and the national strip. Every field is a plain
+ * sum a backend can provide: load and PV export, producing sites, active incidents, transformer
+ * rated capacity and utilisation, and buildings per connectivity class (always simulated here).
+ */
+export interface TierMetrics {
+  readonly loadMw: number;
+  /** Solar PV export of smart-metered producers (MW). */
+  readonly pvMw: number;
+  /** Producing sites (smart-metered buildings with PV). */
+  readonly pvSites: number;
+  /** Buildings currently in a fault, outage, anomaly or investigation state. */
+  readonly activeIncidents: number;
+  /** Rated capacity of the MT/BT posts serving connected sectors (MVA). */
+  readonly ratedMva: number;
+  /** Aggregate load over rated capacity of the connected posts (%). */
+  readonly utilizationPct: number;
+  readonly buildingsByConnectivity: Readonly<Record<ConnectivityStatus, number>>;
+}
+
+export interface DispatchRegionSummary {
+  readonly id: DispatchRegionId;
+  readonly metrics: TierMetrics;
+  /** Snapshot region ids (`rg_*`) of the member governorates. */
+  readonly governorateIds: readonly NodeId[];
+  readonly counts: TierCounts;
+  /** Simulated aggregate load of the region's street views (MW). */
+  readonly loadMw: number;
+  /** Rolled-up operational status of the member governorates (simulated). */
+  readonly status: TierStatus;
+  /** Rolled-up status of each member governorate, keyed by its `rg_*` id (simulated). */
+  readonly governorateStatus: Readonly<Record<NodeId, TierStatus>>;
+}
+
+export interface TransmissionLink {
+  readonly id: string;
+  readonly fromGovernorateId: NodeId;
+  readonly toGovernorateId: NodeId;
+  readonly voltageKv: TransmissionKv;
+}
+
+export interface CrossBorderTie {
+  readonly id: string;
+  readonly neighbour: 'algeria' | 'libya';
+  readonly governorateId: NodeId;
+  readonly voltageKv: TransmissionKv;
+  /** Compass bearing from the governorate towards the border crossing (illustrative). */
+  readonly bearingDeg: number;
+}
+
+export interface NationalOverview {
+  readonly dispatchRegions: readonly DispatchRegionSummary[];
+  readonly transmission: readonly TransmissionLink[];
+  readonly crossBorder: readonly CrossBorderTie[];
+  readonly counts: TierCounts;
+  readonly metrics: TierMetrics;
+  readonly provenance: SimulatedOnly;
+}
+
+export interface PosteSource {
+  readonly id: string;
+  readonly name: string;
+  readonly htbKv: TransmissionKv;
+  readonly htaKv: DistributionKv;
+}
+
+export interface GovernorateTierSummary {
+  readonly governorateId: NodeId;
+  readonly iso: string;
+  readonly name: string;
+  readonly archetype: GovernorateArchetype;
+  readonly dispatchRegionId: DispatchRegionId;
+  readonly counts: TierCounts;
+  readonly posteSource: PosteSource;
+  /** Simulated aggregate load of the governorate's street views (MW). */
+  readonly loadMw: number;
+  /** Rolled-up operational status of the delegations (simulated). */
+  readonly status: TierStatus;
+  /** Delegations per status. */
+  readonly childStatus: TierStatusCounts;
+  readonly metrics: TierMetrics;
+}
+
+export interface RegionDetail {
+  readonly id: DispatchRegionId;
+  readonly governorates: readonly GovernorateTierSummary[];
+  readonly posteSources: readonly PosteSource[];
+  readonly provenance: SimulatedOnly;
+}
+
+export interface DelegationTierSummary {
+  readonly id: NodeId;
+  readonly name: string;
+  readonly governorateId: NodeId;
+  readonly connectivity: ConnectivityStatus;
+  readonly sectorCount: number;
+  readonly buildingCount: number;
+  readonly loadKw: number | null;
+  /** Rolled-up operational status of the sectors (simulated). */
+  readonly status: TierStatus;
+  /** Sectors per status. */
+  readonly childStatus: TierStatusCounts;
+  readonly metrics: TierMetrics;
+  /** Approximate real centre when the catalogue has one. */
+  readonly hub?: NodeGeo;
+  readonly anchor: PolarAnchor;
+}
+
+export interface GovernorateDetail {
+  readonly governorate: GovernorateTierSummary;
+  readonly delegations: readonly DelegationTierSummary[];
+  readonly provenance: SimulatedOnly;
+}
+
+export interface PosteMtBt {
+  readonly id: string;
+  readonly name: string;
+  readonly ratingKva: number;
+  readonly primaryKv: DistributionKv;
+  readonly loadPct: number;
+}
+
+export interface SectorSummary {
+  readonly id: NodeId;
+  readonly name: string;
+  readonly delegationId: NodeId;
+  readonly connectivity: ConnectivityStatus;
+  readonly buildingCount: number;
+  readonly transformer: PosteMtBt;
+  readonly loadKw: number | null;
+  readonly pvExportKw: number;
+  readonly activeFaults: number;
+  /** Operational status from the buildings' states and the transformer load (simulated). */
+  readonly status: TierStatus;
+  readonly anchor: PolarAnchor;
+}
+
+export interface DelegationDetail {
+  readonly delegation: DelegationTierSummary;
+  readonly archetype: GovernorateArchetype;
+  readonly posteSource: PosteSource;
+  readonly sectors: readonly SectorSummary[];
+  readonly provenance: SimulatedOnly;
+}
+
+export interface StreetSegment {
+  readonly id: string;
+  /** Local metres east / north of the street patch centre. */
+  readonly fromM: readonly [number, number];
+  readonly toM: readonly [number, number];
+  readonly widthM: number;
+}
+
+export interface StreetLot {
+  readonly id: string;
+  readonly eastM: number;
+  readonly northM: number;
+  readonly widthM: number;
+  readonly depthM: number;
+  /** Degrees; the lot faces its street. */
+  readonly rotationDeg: number;
+  readonly buildingId: string | null;
+  /** Nearest point on the street (service-drop origin). */
+  readonly dropFromM: readonly [number, number];
+}
+
+export interface StreetBuilding {
+  readonly id: string;
+  readonly name: string;
+  readonly lotId: string;
+  readonly kind: BuildingKind;
+  readonly floors: number;
+  readonly connectivity: ConnectivityStatus;
+  readonly pvKwp: number | null;
+  /** `null` when there is no meter (legacy / unconnected). */
+  readonly loadKw: number | null;
+  readonly state: NodeState;
+}
+
+export interface SectorStreetView {
+  readonly sector: SectorSummary;
+  readonly archetype: GovernorateArchetype;
+  /** Local metres east / north of the MT/BT post at the sector entry (the patch origin is the layout centre). */
+  readonly posteM: readonly [number, number];
+  readonly streets: readonly StreetSegment[];
+  readonly lots: readonly StreetLot[];
+  readonly buildings: readonly StreetBuilding[];
+  readonly provenance: SimulatedOnly;
+}
+
+/**
+ * Where a monitored home (snapshot `house_*`) sits on the five-level ladder: the illustrative
+ * street-view building that stands in for its meter point. Used by incident deep links.
+ */
+export interface MeterPointLocation {
+  readonly houseId: NodeId;
+  readonly dispatchRegionId: DispatchRegionId;
+  readonly governorateId: NodeId;
+  readonly delegationId: NodeId;
+  readonly sectorId: NodeId;
+  readonly buildingId: NodeId;
+  readonly provenance: SimulatedOnly;
 }

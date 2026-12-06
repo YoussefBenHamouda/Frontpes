@@ -10,12 +10,12 @@ import { ScenarioCard } from './ScenarioCard';
 export function SimulationPage({ user, navigate }: PageProps) {
   const { t } = useT();
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader title={t('simulation.title')} description={t('simulation.description')} />
       <InlineAlert tone="simulated" icon={FlaskConical}>
         {t('simulation.notice')}
       </InlineAlert>
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <CsvImportCard actor={user.id} />
         <ScenarioCard user={user} navigate={navigate} />
       </div>

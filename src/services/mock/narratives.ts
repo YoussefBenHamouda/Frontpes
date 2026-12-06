@@ -331,8 +331,16 @@ const TEMPLATES: Readonly<Record<AnomalyType, NarrativeTemplate>> = {
   },
 };
 
+/** Readable house labels in narrative text; internal IDs stay `house_NN` everywhere else. */
+function readablePlace(place: string, label: string): string {
+  return place.replace(/\bhouse_(\d+)\b/g, (_match, digits: string) => `${label} ${Number(digits).toString()}`);
+}
+
 function fill(text: LocalizedText, place: string): LocalizedText {
-  return { en: text.en.replaceAll('{place}', place), fr: text.fr.replaceAll('{place}', place) };
+  return {
+    en: text.en.replaceAll('{place}', readablePlace(place, 'House')),
+    fr: text.fr.replaceAll('{place}', readablePlace(place, 'Maison')),
+  };
 }
 
 export interface AssessmentInput {

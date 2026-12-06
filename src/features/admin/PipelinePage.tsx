@@ -16,7 +16,7 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
   const maxDuration = Math.max(1, ...run.steps.map((step) => step.durationMs ?? 0));
   return (
     <div className="space-y-5">
-      <ol className="grid grid-cols-1 gap-3 md:grid-cols-4" aria-label={t('pipeline.stepsAria')}>
+      <ol className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-4" aria-label={t('pipeline.stepsAria')}>
         {PIPELINE_STEPS.map((stepName, index) => {
           const step = run.steps.find((candidate) => candidate.step === stepName);
           const status = step?.status ?? 'pending';
@@ -24,7 +24,7 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
           const Icon = spec.icon;
           return (
             <li key={stepName} className="relative">
-              <div data-tone={spec.tone} className="tone-border h-full rounded-xl border bg-surface p-3.5">
+              <div data-tone={spec.tone} className="tone-border h-full border-t-2 pt-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-ink-subtle">{t('pipeline.stepNumber', { value: index + 1 })}</span>
                   <span className="tone-badge">
@@ -36,7 +36,7 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
                 <p className="mt-1 text-xs text-ink-muted">{step === undefined ? t('common.noData') : loc(step.detail)}</p>
                 <dl className="mt-3 grid grid-cols-2 gap-1 text-xs">
                   <dt className="text-ink-muted">{t('pipeline.duration')}</dt>
-                  <dd className="text-right font-semibold tabular-nums text-ink">
+                  <dd className="text-right font-semibold numeric text-ink">
                     {step?.durationMs === null || step?.durationMs === undefined ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}
                   </dd>
                   <dt className="text-ink-muted">{t('pipeline.version')}</dt>
@@ -44,7 +44,7 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
                 </dl>
               </div>
               {index < PIPELINE_STEPS.length - 1 && (
-                <ChevronRight aria-hidden="true" className="absolute -right-3 top-1/2 z-10 hidden size-5 -translate-y-1/2 rounded-full bg-canvas text-ink-subtle md:block" />
+                <ChevronRight aria-hidden="true" className="absolute -right-5 top-1/2 z-10 hidden size-4 -translate-y-1/2 text-ink-subtle md:block" />
               )}
             </li>
           );
@@ -60,7 +60,7 @@ function PipelineRunView({ run }: { readonly run: AgentPipelineRun }) {
               <span className="h-2.5 rounded-full bg-surface-sunken" aria-hidden="true">
                 <span className="block h-full rounded-full bg-primary" style={{ width: `${(((step.durationMs ?? 0) / maxDuration) * 100).toString()}%` }} />
               </span>
-              <span className="text-right font-semibold tabular-nums text-ink">{step.durationMs === null ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}</span>
+              <span className="text-right font-semibold numeric text-ink">{step.durationMs === null ? '—' : t('unit.msValue', { value: fmt.number(step.durationMs, 0) })}</span>
             </li>
           ))}
         </ul>
@@ -95,8 +95,8 @@ export function PipelinePage({ navigate, incidentParam }: PageProps & { readonly
           list.length === 0 ? (
             <EmptyState icon={Workflow} title={t('pipeline.emptyTitle')} />
           ) : (
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
-              <Card title={t('pipeline.incidents')} bodyClassName="p-1.5">
+            <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-[20rem_minmax(0,1fr)]">
+              <Card variant="band" className="self-start" title={t('pipeline.incidents')} bodyClassName="p-1.5 sm:p-2">
                 <ul className="max-h-[32rem] space-y-1 overflow-y-auto" aria-label={t('pipeline.incidents')}>
                   {list.map((incident) => {
                     const active = incident.id === selectedId;
@@ -108,7 +108,7 @@ export function PipelinePage({ navigate, incidentParam }: PageProps & { readonly
                           onClick={() => navigate('pipeline', incident.id)}
                           className={cn(
                             'w-full rounded-lg px-3 py-2.5 text-left transition-colors focus-ring',
-                            active ? 'bg-primary-soft' : 'hover:bg-surface-muted',
+                            active ? 'bg-primary-soft' : 'hover:bg-surface',
                           )}
                         >
                           <span className="flex items-center justify-between gap-2">

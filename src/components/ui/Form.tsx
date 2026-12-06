@@ -2,8 +2,8 @@ import { useId, type ChangeEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 const CONTROL =
-  'w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-subtle ' +
-  'transition-colors hover:border-line-strong focus-visible:border-primary focus-ring disabled:opacity-60';
+  'w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink placeholder:text-ink-subtle shadow-card ' +
+  'transition-[border-color,box-shadow] hover:border-line-strong focus-field disabled:opacity-60';
 
 interface FieldProps {
   readonly label: string;
@@ -96,7 +96,7 @@ export function TextArea({ id, value, onChange, placeholder, rows = 4, maxLength
       aria-invalid={invalid}
       aria-describedby={describedBy}
       onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange(event.target.value)}
-      className={cn(CONTROL, 'min-h-24 resize-y py-2.5 leading-relaxed', invalid && 'border-danger')}
+      className={cn(CONTROL, 'min-h-24 resize-y py-2.5 leading-relaxed', invalid && 'border-danger hover:border-danger')}
     />
   );
 }
@@ -151,15 +151,15 @@ export function Switch({ checked, onChange, label, description }: SwitchProps) {
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={cn(
-          'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors focus-ring touch-target',
-          'max-md:h-8 max-md:min-h-0',
+          'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-200 focus-ring',
+          "before:absolute before:-inset-2 before:content-['']",
           checked ? 'border-primary bg-primary' : 'border-line-strong bg-surface-sunken',
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
-            'inline-block size-5 rounded-full bg-surface shadow-card transition-transform',
+            'inline-block size-5 rounded-full bg-surface shadow-raised transition-transform duration-300 ease-fluid',
             checked ? 'translate-x-6' : 'translate-x-1',
           )}
         />
@@ -187,7 +187,7 @@ export function Segmented<T extends string>({ value, options, onChange, ariaLabe
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn('inline-flex max-w-full overflow-x-auto rounded-lg border border-line bg-surface-muted p-1 scrollbar-none', className)}
+      className={cn('inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[0.625rem] border border-line bg-surface-muted p-0.5 scrollbar-none', className)}
       onKeyDown={(event) => {
         if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
           event.preventDefault();
@@ -209,8 +209,8 @@ export function Segmented<T extends string>({ value, options, onChange, ariaLabe
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(option.value)}
             className={cn(
-              'min-h-9 shrink-0 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors focus-ring max-md:min-h-11 max-md:min-w-11',
-              selected ? 'bg-surface text-primary shadow-card' : 'text-ink-muted hover:text-ink',
+              'min-h-9 shrink-0 whitespace-nowrap rounded-lg border px-3 text-[0.8125rem] font-medium tabular-nums transition-colors focus-ring max-md:min-h-11 max-md:min-w-11',
+              selected ? 'border-line bg-surface text-ink shadow-card' : 'border-transparent text-ink-muted hover:text-ink',
             )}
           >
             {option.label}

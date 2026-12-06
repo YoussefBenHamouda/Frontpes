@@ -27,6 +27,7 @@ import type {
   EcoTipId,
   FaultScenarioId,
   GridNode,
+  DatasetInfo,
   GridSnapshot,
   HouseId,
   HouseNode,
@@ -51,6 +52,7 @@ import type {
   ServiceHealth,
   ServiceHealthStatus,
   SolarAdvisorEstimate,
+  RoofOrientation,
   SolarAdvisorInput,
   SupervisorDecision,
   SupervisorDecisionInput,
@@ -58,7 +60,8 @@ import type {
   TriggeredScenario,
   BreadcrumbItem,
 } from '@/types';
-import { BATTERY_SIZE_RANGE_KWH, CAPACITY_RANGE_BUCKET, INCIDENT_PRIORITIES, NODE_STATE_SEVERITY, PLATFORM_SERVICE_IDS } from '@/types';
+import type { TransformerInfo } from '@/types';
+import { BATTERY_SIZE_RANGE_KWH, CAPACITY_RANGE_BUCKET, PANEL_AREA_M2, PANEL_COUNT_RANGE, INCIDENT_PRIORITIES, NODE_STATE_SEVERITY, PLATFORM_SERVICE_IDS } from '@/types';
 import { useDemoStore } from '@/store/useDemoStore';
 import { DataServiceError, type ClientRequestFilter, type IDataService } from './dataService';
 import {
@@ -94,7 +97,7 @@ import {
   type MeterCondition,
 } from './mock/energyModel';
 import { buildPipelineRun, findScenario, SCENARIOS } from './mock/narratives';
-import { clamp, noise, noiseBetween, round } from './mock/random';
+import { clamp, DEMO_SEED, noise, noiseBetween, round } from './mock/random';
 import {
   CAPACITY_KW_PER_HOUSE,
   COUNTRY_ID,
@@ -109,6 +112,7 @@ import {
   isKnownNode,
   type HouseDef,
 } from './mock/topology';
+import { getDelegationDetailData, getGovernorateDetailData, getNationalOverviewData, getRegionDetailData, getSectorStreetViewData, locateMeterPointData } from './mock/tiers';
 
 /* ========================================================================= */
 /* Helpers                                                                   */
@@ -116,6 +120,9 @@ import {
 
 const ACTIVE_STATUSES: readonly IncidentStatus[] = ['awaiting_decision', 'approved', 'dispatched'];
 const MEASURED_WINDOW_DAYS = 90;
+
+/** Every snapshot this adapter serves is the deterministic frontend demo seed. */
+const DEMO_DATASET: DatasetInfo = { origin: 'demo_seed', seed: DEMO_SEED, version: 'demo-2026.12-tn24' };
 
 function data(): DemoDataState {
   return useDemoStore.getState().data;
@@ -237,6 +244,9 @@ function buildHouseNode(house: HouseDef, nowMs: number, condition: HouseConditio
     isProsumer: house.isProsumer,
     installedPvKwp: house.installedPvKwp,
     activeIncidentId: condition?.incidentId ?? null,
+    geo: { lng: house.lot[0], lat: house.lot[1], placement: 'illustrative' },
+    loadClass: house.loadClass,
+    block: house.block,
     telemetry: silent
       ? {
           meterId: house.meterId,
@@ -288,8 +298,17 @@ function rollUp(id: NodeId, level: AreaNode['level'], name: string, parentId: No
     totalLoadKw: round(load, 1),
     greenGenerationKw: round(green, 1),
     capacityKw: round(houses.length * CAPACITY_KW_PER_HOUSE, 1),
-    provenance: 'measured',
+    provenance: 'simulated',
   };
+}
+
+/** Standard MV/LV distribution transformer sizes (kVA); the demo picks the smallest that covers an area at 0.9 power factor. */
+const STANDARD_TRANSFORMER_KVA: readonly number[] = [25, 50, 100, 160, 250, 400, 630];
+
+function transformerFor(feederId: string, houseCount: number): TransformerInfo {
+  const requiredKw = houseCount * CAPACITY_KW_PER_HOUSE;
+  const ratingKva = STANDARD_TRANSFORMER_KVA.find((size) => size * 0.9 >= requiredKw) ?? STANDARD_TRANSFORMER_KVA[STANDARD_TRANSFORMER_KVA.length - 1] ?? 630;
+  return { transformerId: `${feederId}-T1`, ratingKva, kind: 'mv_lv' };
 }
 
 function buildSnapshot(nowMs: number): GridSnapshot {
@@ -312,30 +331,54 @@ function buildSnapshot(nowMs: number): GridSnapshot {
 
   for (const neighborhood of NEIGHBORHOODS) {
     const defs = housesUnder(neighborhood.id);
-    nodes[neighborhood.id] = rollUp(
-      neighborhood.id,
-      'neighborhood',
-      neighborhood.name,
-      neighborhood.regionId,
-      defs.map((def) => def.id),
-      collect(defs),
-      nowMs,
-    );
+    const region = REGION_BY_ID.get(neighborhood.regionId);
+    nodes[neighborhood.id] = {
+      ...rollUp(
+        neighborhood.id,
+        'neighborhood',
+        neighborhood.name,
+        neighborhood.regionId,
+        defs.map((def) => def.id),
+        collect(defs),
+        nowMs,
+      ),
+      geo: { lng: neighborhood.hub[0], lat: neighborhood.hub[1], placement: 'approximate' },
+      transformer: transformerFor(neighborhood.feederId, defs.length),
+      ...(region === undefined
+        ? {}
+        : {
+            feeder: {
+              substationName: region.substationName,
+              substationGeo: { lng: region.substation[0], lat: region.substation[1], placement: 'approximate' },
+              feederId: neighborhood.feederId,
+            },
+          }),
+    };
   }
   for (const region of REGIONS) {
-    nodes[region.id] = rollUp(
-      region.id,
-      'region',
-      region.name,
-      COUNTRY_ID,
-      NEIGHBORHOODS.filter((n) => n.regionId === region.id).map((n) => n.id),
-      collect(housesUnder(region.id)),
-      nowMs,
-    );
+    nodes[region.id] = {
+      ...rollUp(
+        region.id,
+        'region',
+        region.name,
+        COUNTRY_ID,
+        NEIGHBORHOODS.filter((n) => n.regionId === region.id).map((n) => n.id),
+        collect(housesUnder(region.id)),
+        nowMs,
+      ),
+      geo: { lng: region.substation[0], lat: region.substation[1], placement: 'approximate' },
+      isoCode: region.iso,
+      energyProfile: region.profile,
+      feeder: {
+        substationName: region.substationName,
+        substationGeo: { lng: region.substation[0], lat: region.substation[1], placement: 'approximate' },
+        feederId: `${region.iso.replace('TN-', 'S')}-00`,
+      },
+    };
   }
   nodes[COUNTRY_ID] = rollUp(COUNTRY_ID, 'country', 'Tunisia', null, REGIONS.map((r) => r.id), collect(HOUSES), nowMs);
 
-  const snapshot: GridSnapshot = { generatedAt: iso(nowMs), rootId: COUNTRY_ID, nodes };
+  const snapshot: GridSnapshot = { generatedAt: iso(nowMs), rootId: COUNTRY_ID, nodes, dataset: DEMO_DATASET };
   snapshotCache = { key, incidents, snapshot };
   return snapshot;
 }
@@ -544,35 +587,89 @@ function consumptionSeries(house: HouseDef, view: ConsumptionView, nowMs: number
   };
 }
 
+/** Annual yield factor and hourly spread for each roof orientation. */
+const ORIENTATION_MODEL: Readonly<Record<RoofOrientation, { readonly yield: number; readonly spread: number }>> = {
+  south: { yield: 1, spread: 0 },
+  south_east_west: { yield: 0.95, spread: 0.2 },
+  east_west: { yield: 0.85, spread: 0.5 },
+};
+
+const BATTERY_USABLE_SHARE = 0.9;
+/** A typical eight-day run: sunny days, then a two-day dull spell (mean yield preserved), so storage meets real gaps. */
+const WEATHER_PATTERN: readonly number[] = [1.25, 1.25, 1.25, 1.25, 1.2, 0.95, 0.6, 0.25];
+const BATTERY_ONE_WAY_EFFICIENCY = 0.95;
+const EVENING_START_HOUR = 18;
+const EVENING_END_HOUR = 22;
+
+/** Wider, flatter day curve for east/west roofs (energy preserved). */
+function spreadShape(shape: readonly number[], spread: number): number[] {
+  return shape.map((value, hour) => {
+    if (spread === 0) return value;
+    const before = shape[hour - 1] ?? 0;
+    const after = shape[hour + 1] ?? 0;
+    return value * (1 - spread) + (before + after) * (spread / 2);
+  });
+}
+
 function solarEstimate(house: HouseDef, input: SolarAdvisorInput, nowMs: number): SolarAdvisorEstimate {
   const year = localParts(nowMs).year;
-  const batteryKwh = clamp(input.batteryKwh, BATTERY_SIZE_RANGE_KWH.min, BATTERY_SIZE_RANGE_KWH.max);
+  const panelCount = Math.round(clamp(input.panelCount, PANEL_COUNT_RANGE.min, PANEL_COUNT_RANGE.max));
+  const batteryKwh = Math.round(clamp(input.batteryKwh, BATTERY_SIZE_RANGE_KWH.min, BATTERY_SIZE_RANGE_KWH.max));
+  const capacityKwp = (panelCount * input.panelWattage) / 1000;
+  const orientation = ORIENTATION_MODEL[input.orientation];
+  const usable = input.batteryEnabled ? batteryKwh * BATTERY_USABLE_SHARE : 0;
   let production = 0;
-  let selfUsed = 0;
+  let direct = 0;
+  let fromBattery = 0;
+  let exported = 0;
+  let imported = 0;
+  let eveningDemand = 0;
+  let eveningCovered = 0;
   for (let month = 0; month < 12; month += 1) {
     const days = daysInMonth(year, month);
-    const shape = pvShapeForMonth(month);
-    const dailyYield = input.capacityKwp * pvYieldForMonth(month) * 0.92 * 0.885;
-    let direct = 0;
-    let surplus = 0;
-    let deficit = 0;
-    let dayProduction = 0;
-    for (let hour = 0; hour < 24; hour += 1) {
-      const demand = demandProfileHour(hour) * seasonalDemand(month) * house.demandScale;
-      const gen = dailyYield * (shape[hour] ?? 0);
-      dayProduction += gen;
-      direct += Math.min(demand, gen);
-      surplus += Math.max(0, gen - demand);
-      deficit += Math.max(0, demand - gen);
+    const shape = spreadShape(pvShapeForMonth(month), orientation.spread);
+    const dailyYield = capacityKwp * pvYieldForMonth(month) * house.pvYieldFactor * 0.92 * 0.885 * orientation.yield;
+    // The weather run twice: the first settles the battery's charge, the second is counted.
+    const weight = days / WEATHER_PATTERN.length;
+    let soc = 0;
+    for (let index = 0; index < WEATHER_PATTERN.length * 2; index += 1) {
+      const count = index >= WEATHER_PATTERN.length;
+      const weather = WEATHER_PATTERN[index % WEATHER_PATTERN.length] ?? 1;
+      for (let hour = 0; hour < 24; hour += 1) {
+        const demand = demandProfileHour(hour) * seasonalDemand(month) * house.demandScale;
+        const gen = dailyYield * weather * (shape[hour] ?? 0);
+        const used = Math.min(demand, gen);
+        const surplus = gen - used;
+        const charge = Math.min(surplus * BATTERY_ONE_WAY_EFFICIENCY, usable - soc);
+        soc += charge;
+        const deficit = demand - used;
+        const delivered = Math.min(deficit, soc * BATTERY_ONE_WAY_EFFICIENCY);
+        soc -= delivered / BATTERY_ONE_WAY_EFFICIENCY;
+        if (!count) continue;
+        production += gen * weight;
+        direct += used * weight;
+        fromBattery += delivered * weight;
+        exported += (surplus - charge / BATTERY_ONE_WAY_EFFICIENCY) * weight;
+        imported += (deficit - delivered) * weight;
+        if (hour >= EVENING_START_HOUR && hour < EVENING_END_HOUR) {
+          eveningDemand += demand * weight;
+          eveningCovered += (used + delivered) * weight;
+        }
+      }
     }
-    const shifted = input.batteryEnabled ? Math.min(surplus, batteryKwh * 0.9) * 0.92 : 0;
-    selfUsed += (direct + Math.min(shifted, deficit)) * days;
-    production += dayProduction * days;
   }
+  const selfUsed = direct + fromBattery;
   return {
-    input: { ...input, batteryKwh },
+    input: { ...input, panelCount, batteryKwh },
+    capacityKwp: round(capacityKwp, 2),
+    panelAreaM2: round(panelCount * PANEL_AREA_M2[input.panelWattage], 1),
     annualProductionKwh: Math.round(production),
+    directSelfUseKwh: Math.round(direct),
+    batteryToHomeKwh: Math.round(fromBattery),
+    exportKwh: Math.round(Math.max(0, exported)),
+    gridImportKwh: Math.round(imported),
     selfConsumptionPct: production > 0 ? round((selfUsed / production) * 100, 0) : 0,
+    eveningCoveragePct: eveningDemand > 0 ? round((eveningCovered / eveningDemand) * 100, 0) : 0,
     co2AvoidedKgPerYear: Math.round(production * GRID_EMISSION_KG_PER_KWH),
     basisAnnualConsumptionKwh: Math.round(houseAnnualDemandKwh(house, year)),
     provenance: 'estimated',
@@ -885,7 +982,11 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
     },
 
     async searchNodes(query, limit) {
-      const needle = query.trim().toLowerCase();
+      // Accept readable labels too: "House 3", "Maison 3" and "house_03" all find the same meter.
+      const needle = query
+        .trim()
+        .toLowerCase()
+        .replace(/\b(?:house|maison)[\s_]*(\d{1,2})\b/,(_match, digits: string) => `house_${digits.padStart(2, '0')}`);
       if (needle === '') return [];
       const snapshot = buildSnapshot(now());
       const results: NodeSearchResult[] = [];
@@ -939,7 +1040,7 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
         greenGenerationKw: round(green, 1),
         exportingHouses: exporting,
         openIncidents,
-        provenance: 'measured',
+        provenance: 'simulated',
       };
       return aggregate;
     },
@@ -947,6 +1048,39 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
     async getCapacitySeries(scopeNodeId, range) {
       if (!isKnownNode(scopeNodeId)) throw new DataServiceError('not_found', `Unknown node ${scopeNodeId}`);
       return buildCapacitySeries(scopeNodeId, range, now());
+    },
+
+    async getNationalOverview() {
+      return getNationalOverviewData();
+    },
+
+    async getRegionDetail(regionId) {
+      return getRegionDetailData(regionId);
+    },
+
+    async getGovernorateDetail(governorateId) {
+      const detail = getGovernorateDetailData(governorateId);
+      if (detail === null) throw new DataServiceError('not_found', `Unknown governorate ${governorateId}`);
+      return detail;
+    },
+
+    async getDelegationDetail(delegationId) {
+      const detail = getDelegationDetailData(delegationId);
+      if (detail === null) throw new DataServiceError('not_found', `Unknown delegation ${delegationId}`);
+      return detail;
+    },
+
+    async getSectorStreetView(sectorId) {
+      const view = getSectorStreetViewData(sectorId);
+      if (view === null) throw new DataServiceError('not_found', `Unknown sector ${sectorId}`);
+      return view;
+    },
+
+    async locateMeterPoint(houseId) {
+      const house = requireHouse(houseId);
+      const location = locateMeterPointData(house.id, house.neighborhoodId);
+      if (location === null) throw new DataServiceError('not_found', `No street view for ${houseId}`);
+      return location;
     },
 
     async getRegionalStatus(regionId) {
@@ -959,7 +1093,7 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
       const off = houses.filter((node) => node.state === 'power_off').length;
       const confirmed = houses.filter((node) => node.state === 'confirmed_fault' || node.state === 'power_off').length;
       const level: RegionalStatus['level'] = off / Math.max(1, houses.length) >= 0.25 ? 'outage' : confirmed > 0 ? 'disturbed' : 'normal';
-      return { regionId, regionName: region.name, level, updatedAt: snapshot.generatedAt, provenance: 'measured' };
+      return { regionId, regionName: region.name, level, updatedAt: snapshot.generatedAt, provenance: 'simulated' };
     },
 
     async getClientKpis(houseId) {

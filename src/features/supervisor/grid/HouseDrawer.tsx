@@ -18,13 +18,13 @@ function Row({ label, value }: { readonly label: string; readonly value: string 
   return (
     <div className="flex items-center justify-between gap-4 py-2">
       <dt className="text-sm text-ink-muted">{label}</dt>
-      <dd className="text-sm font-semibold tabular-nums text-ink">{value}</dd>
+      <dd className="text-sm font-semibold numeric text-ink">{value}</dd>
     </div>
   );
 }
 
 export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: HouseDrawerProps) {
-  const { t, fmt } = useT();
+  const { t, fmt, place } = useT();
   const node = houseId === null ? undefined : snapshot.nodes[houseId];
   const house: HouseNode | undefined = node?.level === 'house' ? node : undefined;
   const datasets = useDataQuery('imported-datasets', (s) => s.listImportedDatasets(), { enabled: house !== undefined });
@@ -46,7 +46,7 @@ export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: Hous
     <Drawer
       open={house !== undefined}
       onClose={onClose}
-      title={house?.name ?? ''}
+      title={house === undefined ? '' : place(house.name)}
       subtitle={[neighborhood?.name, region?.name].filter((part): part is string => part !== undefined).join(', ')}
       footer={
         house?.activeIncidentId !== null && house?.activeIncidentId !== undefined ? (
@@ -83,7 +83,7 @@ export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: Hous
                 })}
               </InlineAlert>
             ) : null}
-            <dl className="divide-y divide-line">
+            <dl className="divide-y divide-line-subtle">
               <Row label={t('grid.meterId')} value={tel.meterId} />
               <Row label={t('grid.activePower')} value={value(tel.activePowerKw, 'unit.kwValue', 2)} />
               <Row label={t('grid.voltage')} value={value(tel.voltageV, 'unit.voltValue', 1)} />
@@ -98,7 +98,7 @@ export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: Hous
           </section>
 
           {latestImported !== undefined && (
-            <section className="rounded-xl border border-dashed border-line-strong p-3">
+            <section className="border-l-2 border-dashed border-line-strong pl-3.5">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold text-ink">
                   <FlaskConical aria-hidden="true" className="size-4 text-ink-muted" />
@@ -106,7 +106,7 @@ export function HouseDrawer({ snapshot, houseId, onClose, onOpenIncident }: Hous
                 </h3>
                 <ProvenanceBadge provenance="simulated" />
               </div>
-              <dl className="divide-y divide-line">
+              <dl className="divide-y divide-line-subtle">
                 <Row label={t('grid.timestamp')} value={fmt.dateTime(latestImported.timestamp)} />
                 <Row label={t('grid.activePower')} value={value(latestImported.activePowerKw, 'unit.kwValue', 2)} />
                 <Row label={t('grid.voltage')} value={value(latestImported.voltageV, 'unit.voltValue', 1)} />

@@ -42,14 +42,14 @@ export function MonitoringPage(_props: PageProps) {
           const degraded = services.filter((service) => service.status !== 'operational').length;
           return (
             <>
-              <InlineAlert tone={degraded === 0 ? 'normal' : 'ai_anomaly'} icon={degraded === 0 ? HEALTH_SPEC.operational.icon : HEALTH_SPEC.degraded.icon} className="mb-5">
+              <InlineAlert tone={degraded === 0 ? 'normal' : 'ai_anomaly'} icon={degraded === 0 ? HEALTH_SPEC.operational.icon : HEALTH_SPEC.degraded.icon} className="mb-8">
                 {degraded === 0 ? t('monitoring.allOperational') : t('monitoring.someDegraded', { count: degraded })}
               </InlineAlert>
-              <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-x-10 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
                 {services.map((service) => {
                   const Icon = SERVICE_ICON[service.serviceId];
                   return (
-                    <li key={service.serviceId} data-tone={HEALTH_SPEC[service.status].tone} className="card tone-border flex flex-col gap-4 border-l-4 p-4">
+                    <li key={service.serviceId} data-tone={HEALTH_SPEC[service.status].tone} className="section-rule flex flex-col gap-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-3">
                           <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
@@ -65,13 +65,13 @@ export function MonitoringPage(_props: PageProps) {
                       <dl className="grid grid-cols-2 gap-3 text-sm">
                         <div>
                           <dt className="text-xs text-ink-muted">{t('monitoring.latency')}</dt>
-                          <dd className="font-semibold tabular-nums text-ink">
+                          <dd className="font-semibold numeric text-ink">
                             {service.latencyP95Ms === null ? t('common.noData') : t('unit.msValue', { value: fmt.number(service.latencyP95Ms, 0) })}
                           </dd>
                         </div>
                         <div>
                           <dt className="text-xs text-ink-muted">{t('monitoring.uptime')}</dt>
-                          <dd className="font-semibold tabular-nums text-ink">
+                          <dd className="font-semibold numeric text-ink">
                             {service.uptime30dPct === null ? t('common.noData') : fmt.percent(service.uptime30dPct, 2)}
                           </dd>
                         </div>
@@ -85,7 +85,7 @@ export function MonitoringPage(_props: PageProps) {
                   );
                 })}
               </ul>
-              <p className="mt-4 flex items-center gap-1.5 text-xs text-ink-subtle">
+              <p className="mt-8 flex items-center gap-1.5 text-xs text-ink-subtle">
                 <Boxes aria-hidden="true" className="size-3.5" />
                 {t('monitoring.note')}
               </p>

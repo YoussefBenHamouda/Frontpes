@@ -11,12 +11,13 @@ import { selectPushToast, selectToasts, useToastStore } from '@/store/useToastSt
 import { IconButton } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/Overlays';
 import { LanguageToggle, ThemeToggle } from './Preferences';
+import { NotificationsMenu } from './NotificationsMenu';
 import { RoleSwitcher } from './RoleSwitcher';
 
 interface AppShellProps {
   readonly user: DemoUser;
   readonly section: AppSection;
-  readonly onNavigate: (section: AppSection) => void;
+  readonly onNavigate: (section: AppSection, param?: string | null) => void;
   readonly children: ReactNode;
 }
 
@@ -56,6 +57,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
   const pushToast = useToastStore(selectPushToast);
   const reset = useMutation((service, actor: DemoUser['id']) => service.resetDemoData(actor));
   const nav = NAV_BY_ROLE[user.role];
+  const fullBleed = section === 'grid';
 
   const doReset = async () => {
     await reset.run(user.id);
@@ -64,18 +66,18 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
   };
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="app-ambient flex min-h-dvh flex-col">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[80] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-raised"
       >
         {t('shell.skipToContent')}
       </a>
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
+      <header className="sticky top-0 z-30 border-b border-line-subtle bg-canvas/85 backdrop-blur supports-[backdrop-filter]:bg-canvas/75">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-brand-mint">
-              <Zap aria-hidden="true" className="size-[1.15rem]" strokeWidth={2.5} />
+            <span className="login-mark" aria-hidden="true">
+              <Zap className="size-[1.05rem]" strokeWidth={2.5} />
             </span>
             <div className="hidden leading-tight xs:block">
               <p className="text-[0.95rem] font-semibold text-ink">{t('app.name')}</p>
@@ -89,7 +91,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
                 const active = item.section === section;
                 const Icon = item.icon;
                 return (
-                  <li key={item.section}>
+                  <li key={item.section} className="shrink-0">
                     <button
                       type="button"
                       onClick={() => onNavigate(item.section)}
@@ -120,7 +122,10 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
             </span>
             <LanguageToggle />
             <ThemeToggle />
-            <IconButton label={t('shell.resetDemo')} icon={RotateCcw} onClick={() => setConfirmReset(true)} className="hidden xl:inline-flex" />
+            {user.role === 'client' && <NotificationsMenu user={user} onOpenRequest={(id) => onNavigate('assistance', id)} />}
+            {user.role !== 'client' && (
+              <IconButton label={t('shell.resetDemo')} icon={RotateCcw} onClick={() => setConfirmReset(true)} className="hidden xl:inline-flex" />
+            )}
             <RoleSwitcher currentUser={user} onRequestReset={() => setConfirmReset(true)} />
           </div>
         </div>
@@ -135,13 +140,21 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
         </div>
       )}
 
-      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-5 outline-none sm:px-6 md:pb-12 md:pt-7">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={cn(
+          'w-full flex-1 outline-none',
+          // The Grid Map page is full-bleed: its 3D canvas fills the viewport edge to edge.
+          fullBleed ? 'relative flex flex-col pb-[4.25rem] md:pb-0' : 'mx-auto max-w-7xl px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-7',
+        )}
+      >
         {children}
       </main>
 
       <nav
         aria-label={t('shell.mainNavigation')}
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur pb-safe md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-line-subtle bg-surface/95 backdrop-blur pb-safe md:hidden"
       >
         <ul className="mx-auto flex max-w-lg items-stretch justify-around px-1 pt-1">
           {nav.map((item) => {

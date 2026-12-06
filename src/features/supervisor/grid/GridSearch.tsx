@@ -9,7 +9,7 @@ import { NODE_STATE_SPEC } from '@/components/ui/tones';
 
 /** Combobox to jump to a region, neighbourhood or house (e.g. "house_08"). */
 export function GridSearch({ onSelect }: { readonly onSelect: (result: NodeSearchResult) => void }) {
-  const { t } = useT();
+  const { t, place } = useT();
   const id = useId();
   const listId = `${id}-list`;
   const [text, setText] = useState('');
@@ -113,7 +113,7 @@ export function GridSearch({ onSelect }: { readonly onSelect: (result: NodeSearc
                     <Icon aria-hidden="true" className="size-3.5" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold text-ink">{item.name}</span>
+                    <span className="block truncate text-sm font-semibold text-ink">{place(item.name)}</span>
                     <span className="block truncate text-xs text-ink-muted">
                       {t(`nodeLevel.${item.level}`)} · {item.path.slice(1, -1).map((p) => p.name).join(' › ') || t('grid.countryName')} · {t(`nodeState.${item.state}`)}
                     </span>

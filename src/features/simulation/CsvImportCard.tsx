@@ -110,7 +110,7 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
           onDrop={onDrop}
           className={cn(
             'flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors',
-            dragging ? 'border-primary bg-primary-soft' : 'border-line-strong hover:border-primary hover:bg-surface-muted',
+            dragging ? 'border-primary bg-primary-soft' : 'border-line-strong bg-surface/50 hover:border-primary hover:bg-surface',
           )}
         >
           <Upload aria-hidden="true" className="size-6 text-ink-muted" />
@@ -161,9 +161,9 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
                 <h3 className="mb-2 text-sm font-semibold text-ink">
                   {t('csv.acceptedPreview', { shown: Math.min(PREVIEW_ROWS, report.accepted.length), total: report.accepted.length })}
                 </h3>
-                <div className="overflow-x-auto rounded-lg border border-line">
+                <div className="overflow-x-auto">
                   <table className="w-full min-w-[40rem] text-left text-sm">
-                    <thead className="bg-surface-muted text-xs text-ink-muted">
+                    <thead className="border-b border-line-subtle text-xs text-ink-muted">
                       <tr>
                         <th scope="col" className="px-3 py-2 font-semibold">{t('csv.col.line')}</th>
                         <th scope="col" className="px-3 py-2 font-semibold">{t('csv.col.meter')}</th>
@@ -175,17 +175,17 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
                         <th scope="col" className="px-3 py-2 text-right font-semibold">{t('csv.col.export')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-line">
+                    <tbody className="divide-y divide-line-subtle">
                       {report.accepted.slice(0, PREVIEW_ROWS).map((row) => (
                         <tr key={row.line}>
-                          <td className="px-3 py-2 tabular-nums text-ink-muted">{row.line}</td>
+                          <td className="px-3 py-2 numeric text-ink-muted">{row.line}</td>
                           <td className="px-3 py-2 font-mono text-xs text-ink">{row.meterId}</td>
                           <td className="px-3 py-2 text-ink">{row.houseId}</td>
                           <td className="whitespace-nowrap px-3 py-2 text-ink">{fmt.dateTime(row.timestamp)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink">{fmt.number(row.activePowerKw, 2)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink">{fmt.number(row.energyKwh, 2)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink">{fmt.number(row.voltageV, 1)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums text-ink">{row.exportKw === null ? '—' : fmt.number(row.exportKw, 2)}</td>
+                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.activePowerKw, 2)}</td>
+                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.energyKwh, 2)}</td>
+                          <td className="px-3 py-2 text-right numeric text-ink">{fmt.number(row.voltageV, 1)}</td>
+                          <td className="px-3 py-2 text-right numeric text-ink">{row.exportKw === null ? '—' : fmt.number(row.exportKw, 2)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -197,9 +197,9 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
             {report.rejected.length > 0 && (
               <div>
                 <h3 className="mb-2 text-sm font-semibold text-ink">{t('csv.rejectedTitle', { count: report.rejected.length })}</h3>
-                <ul className="max-h-72 space-y-2 overflow-y-auto">
+                <ul className="row-list max-h-72 overflow-y-auto">
                   {report.rejected.map((row) => (
-                    <li key={row.line} data-tone="confirmed_fault" className="tone-border rounded-lg border bg-surface p-3">
+                    <li key={row.line} data-tone="confirmed_fault" className="tone-border border-l-2 py-2.5 pl-3">
                       <p className="text-xs font-semibold text-ink">{t('csv.lineNumber', { line: row.line })}</p>
                       <p className="mt-1 truncate font-mono text-xs text-ink-muted" title={row.rawLine}>
                         {row.rawLine}
@@ -237,9 +237,9 @@ export function CsvImportCard({ actor }: { readonly actor: DemoUserId }) {
           {(datasets.data ?? []).length === 0 ? (
             <p className="text-sm text-ink-muted">{t('csv.noDatasets')}</p>
           ) : (
-            <ul className="divide-y divide-line rounded-lg border border-line">
+            <ul className="row-list">
               {(datasets.data ?? []).map((dataset) => (
-                <li key={dataset.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                <li key={dataset.id} className="flex flex-wrap items-center justify-between gap-2 px-1 py-2.5">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-semibold text-ink">
                       {dataset.id} · {dataset.fileName}

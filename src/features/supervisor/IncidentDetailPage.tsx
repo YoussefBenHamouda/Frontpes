@@ -51,7 +51,7 @@ function AiAssessmentCard({ incident }: { readonly incident: Incident }) {
         ))}
       </ol>
 
-      <div className="mt-6 rounded-xl border border-line bg-surface-muted p-4">
+      <div className="mt-6 border-l-2 border-primary pl-4">
         <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
           <Lightbulb aria-hidden="true" className="size-4 text-ink-muted" />
           {t('incident.aiRecommendation')}
@@ -67,9 +67,9 @@ function SimilarCases({ incident }: { readonly incident: Incident }) {
   const { t, loc, fmt } = useT();
   return (
     <Card title={t('incident.similarCases')} description={t('incident.similarCasesHint')} actions={<ProvenanceBadge provenance="ai_generated" />}>
-      <ul className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <ul className="grid grid-cols-1 divide-y divide-line-subtle md:grid-cols-3 md:divide-x md:divide-y-0">
         {incident.similarCases.map((item) => (
-          <li key={item.id} className="rounded-xl border border-line p-3.5">
+          <li key={item.id} className="py-3.5 first:pt-0 last:pb-0 md:px-4 md:py-0 md:first:pl-0 md:last:pr-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-ink-muted">{item.id}</span>
               <span data-tone="ai_generated" className="tone-badge">
@@ -130,7 +130,7 @@ function DecisionHistory({ incident }: { readonly incident: Incident }) {
 }
 
 export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & { readonly incidentId: string }) {
-  const { t, loc, fmt } = useT();
+  const { t, loc, fmt, place } = useT();
   const incident = useDataQuery(`incident:${incidentId}`, (s) => s.getIncident(incidentId));
   const requestId = incident.data?.linkedRequestId ?? null;
   const requests = useDataQuery('requests:all', (s) => s.listClientRequests({}), { enabled: requestId !== null });
@@ -144,7 +144,7 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
       <QueryBoundary query={incident} loadingLines={10}>
         {(data) => (
           <>
-            <header className="card p-5">
+            <header className="pb-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <PriorityBadge priority={data.ai.priority} />
                 <IncidentStatusBadge status={data.status} />
@@ -157,6 +157,7 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
                   <MapPin aria-hidden="true" className="size-4" />
                   {[data.location.nodeName, data.location.neighborhoodName, data.location.regionName]
                     .filter((part, index, all): part is string => part !== null && all.indexOf(part) === index)
+                    .map(place)
                     .join(', ')}
                 </span>
                 <span>{t('incident.detectedAt', { time: fmt.dateTime(data.detectedAt) })}</span>
@@ -173,12 +174,12 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
               {t('incident.separationNote')}
             </InlineAlert>
 
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
-              <div className="min-w-0 space-y-5">
+            <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+              <div className="min-w-0 space-y-8">
                 <AiAssessmentCard incident={data} />
                 <SimilarCases incident={data} />
               </div>
-              <div className="space-y-5 lg:sticky lg:top-24 lg:self-start">
+              <div className="space-y-8 lg:sticky lg:top-24 lg:self-start">
                 <DecisionBar incident={data} actor={user.id} />
                 {request !== undefined && (
                   <Card
@@ -190,7 +191,7 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
                     <p className="mt-0.5 text-xs text-ink-muted">
                       {request.id} · {t('incident.clientUrgency', { value: t(`urgency.${request.reportedUrgency}`) })}
                     </p>
-                    <p className="mt-2 whitespace-pre-line break-words rounded-lg bg-surface-muted p-3 text-sm text-ink">{request.description}</p>
+                    <p className="mt-2 whitespace-pre-line break-words border-l-2 border-line pl-3 text-sm text-ink">{request.description}</p>
                     <RequestReplyPanel request={request} actor={user.id} />
                   </Card>
                 )}

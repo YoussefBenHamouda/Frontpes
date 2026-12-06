@@ -89,7 +89,7 @@ export function InlineAlert({
   readonly className?: string;
 }) {
   return (
-    <div data-tone={tone} className={cn('tone-soft tone-border flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm', className)}>
+    <div data-tone={tone} className={cn('tone-soft tone-border flex items-start gap-2.5 rounded-r-lg border-l-2 px-3.5 py-2.5 text-sm', className)}>
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0">{children}</div>
     </div>

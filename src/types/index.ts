@@ -215,6 +215,16 @@ export interface FeederInfo {
   readonly feederId: string;
 }
 
+/**
+ * MV/LV distribution transformer serving a neighbourhood (illustrative: the
+ * rating is the smallest standard size covering the area's rated capacity).
+ */
+export interface TransformerInfo {
+  readonly transformerId: string;
+  readonly ratingKva: number;
+  readonly kind: 'mv_lv';
+}
+
 interface GridNodeBase {
   readonly id: NodeId;
   readonly level: NodeLevel;
@@ -248,6 +258,8 @@ export interface AreaNode extends GridNodeBase {
   readonly energyProfile?: RegionEnergyProfile;
   /** Regions: main substation. Neighbourhoods: the feeder that supplies them. */
   readonly feeder?: FeederInfo;
+  /** Neighbourhoods only: the MV/LV transformer feeding the street blocks. */
+  readonly transformer?: TransformerInfo;
   readonly houseCount: number;
   readonly stateCounts: NodeStateCounts;
   /** Sum of child import power (feeder telemetry). */

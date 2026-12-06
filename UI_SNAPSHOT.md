@@ -10,7 +10,7 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 ## 0. Global system
 
 **Tokens and surfaces**
-- Light canvas `--canvas` (STEG `#EEE5E9`), white cards, ink `#1B263B`, brand steel blue `#26547C`.
+- Light canvas `--canvas` (warm stone `#ECE8E1`), off-white cards (`#FCFBF8`), ink `#1B263B`, brand steel blue `#26547C`. Dark canvas is neutral graphite (`#0E1013` canvas, `#14171C` surface, `#1C2028` muted band, no blue wash); the 3D map backdrop uses matching `--map-*` tokens.
 - Dark mode uses the `.dark` class on `<html>`. Every colour is a CSS variable, and no hex values appear in TSX.
 - **Open-canvas language (Stage 3).** Sections sit directly on the page canvas; structure comes from whitespace, hairline rules and soft tonal bands, never from nested bordered boxes.
   - `Card` (`ui/Card.tsx`) has three variants. `open` (default): a `section-rule` (1px `--line-subtle` top rule, `pt-5`), header with no border, body with no padding. `band`: a borderless tonal surface (`band`: `rounded-xl`, `--surface` at 62% over the canvas) with `p-4 sm:p-5`. `framed`: the old bordered `card`, reserved for self-contained interactive units.
@@ -421,3 +421,10 @@ Route: `#/audit`
 - Theme: Light is the default and Dark is a toggle. Charts, house SVG, stage and heatmap all use CSS variables.
 - Reset Demo Data restores the baseline and clears imports and scenarios, but keeps the theme and language.
 - Loading states are skeleton blocks (`LoadingBlock`). Empty states use `EmptyState`. Pages are lazy-loaded behind a `Suspense` skeleton.
+
+## Grid map camera controls (update)
+- Controls stack (bottom, glass): Back one level (arrow-left, only below national level) · Zoom in · Zoom out · 2D/3D · Home. Clicking empty map space below national level also steps up one tier. Wheel zoom stays inside the current tier (country / governorate / sub-zone) and never changes tier by itself.
+
+## Grid map — sub-zone view (update)
+- When a neighbourhood is focused, the top-left breadcrumb glass panel gains a hairline-separated stats strip (2 columns on phones, 4 from 640px): Load · Households · Transformer use (% and kVA rating) · Solar share. Values come from the grid snapshot.
+- Street-level scene: a ground pad with a thin rim per sub-zone (never past its governorate border), a plot pad under each house, centre-lines on streets, crossarms on LV poles, and a transformer compound with two cabinets at the hub.

@@ -42,6 +42,66 @@ interface RawGovernorate {
   readonly rings: readonly (readonly (readonly number[])[])[];
 }
 
+function edgeDistance(ring: readonly XZ[], x: number, z: number): number {
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+    const a = ring[i];
+    const b = ring[j];
+    if (a === undefined || b === undefined) continue;
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const t = dx === 0 && dz === 0 ? 0 : Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)));
+    best = Math.min(best, Math.hypot(x - (a[0] + t * dx), z - (a[1] + t * dz)));
+  }
+  return best;
+}
+
+/** Signed distance to the polygon edge: positive inside, negative outside. */
+function signedDistance(ring: readonly XZ[], x: number, z: number): number {
+  return (ringContains(ring, x, z) ? 1 : -1) * edgeDistance(ring, x, z);
+}
+
+/**
+ * Pole of inaccessibility of a ring (the interior point farthest from every
+ * edge), found by successive grid refinement. Unlike a bounding-box or
+ * centroid anchor it always lies inside curved shapes (Nabeul, Bizerte).
+ */
+export function poleOfInaccessibility(ring: readonly XZ[]): XZ {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const [x, z] of ring) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  }
+  let best: XZ = [(minX + maxX) / 2, (minZ + maxZ) / 2];
+  let bestD = signedDistance(ring, best[0], best[1]);
+  let half = Math.max(maxX - minX, maxZ - minZ) / 2;
+  let cx = best[0];
+  let cz = best[1];
+  for (let pass = 0; pass < 7; pass += 1) {
+    const step = (half * 2) / 14;
+    for (let i = 0; i <= 14; i += 1) {
+      for (let j = 0; j <= 14; j += 1) {
+        const x = cx - half + i * step;
+        const z = cz - half + j * step;
+        const d = signedDistance(ring, x, z);
+        if (d > bestD) {
+          bestD = d;
+          best = [x, z];
+        }
+      }
+    }
+    cx = best[0];
+    cz = best[1];
+    half = step * 1.5;
+  }
+  return best;
+}
+
 function parse(raw: { readonly governorates: readonly RawGovernorate[] }): readonly GovernorateShape[] {
   const shapes: GovernorateShape[] = [];
   for (const gov of raw.governorates) {
@@ -57,7 +117,11 @@ function parse(raw: { readonly governorates: readonly RawGovernorate[] }): reado
         return point;
       }),
     );
-    shapes.push({ iso: gov.iso, key, label, rings, radiusKm: radius });
+    const main = rings.reduce<readonly XZ[]>((a, b) => (b.length > a.length ? b : a), rings[0] ?? []);
+    const pole = main.length > 2 ? poleOfInaccessibility(main) : label;
+    radius = 1;
+    for (const ring of rings) for (const point of ring) radius = Math.max(radius, Math.hypot(point[0] - pole[0], point[1] - pole[1]));
+    shapes.push({ iso: gov.iso, key, label: pole, rings, radiusKm: radius });
   }
   return shapes;
 }
@@ -92,6 +156,11 @@ function ringContains(ring: readonly XZ[], x: number, z: number): boolean {
     if (a[1] > z !== b[1] > z && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
   }
   return inside;
+}
+
+/** Distance (km) from a point to the nearest edge of a governorate: the largest zone radius that cannot overhang a neighbour. */
+export function boundaryDistance(shape: GovernorateShape, x: number, z: number): number {
+  return Math.min(...shape.rings.map((ring) => edgeDistance(ring, x, z)));
 }
 
 export function governorateAt(x: number, z: number): GovernorateShape | undefined {

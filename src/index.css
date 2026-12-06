@@ -26,15 +26,15 @@
   color-scheme: light;
 
   /* Surfaces & text */
-  --canvas: #EEE5E9;
-  --surface: #FFFFFF;
-  --surface-muted: #F7F3F5;
-  --surface-sunken: #E6DCE1;
-  --surface-hover: #F3EEF1;
-  --surface-glass: rgb(255 255 255 / 0.78);
-  --line: #DCD2D7;
-  --line-subtle: #E8E0E4;
-  --line-strong: #C3B8BE;
+  --canvas: #ECE8E1;
+  --surface: #FCFBF8;
+  --surface-muted: #F5F2EC;
+  --surface-sunken: #E3DED5;
+  --surface-hover: #F0ECE5;
+  --surface-glass: rgb(252 251 248 / 0.78);
+  --line: #D9D3C9;
+  --line-subtle: #E7E2D9;
+  --line-strong: #C2BBAF;
   --ink: #1B263B;
   --ink-muted: #4F5A6E;
   --ink-subtle: #5B6477;
@@ -150,20 +150,20 @@
   --ambient-c: rgb(255 255 255 / 0.55);
 
   /* 3D grid map (read at runtime by src/features/supervisor/map/mapTheme.ts; hex only). */
-  --map-sea: #DCE5EC;
-  --map-land: #F4EFF1;
-  --map-land-edge: #C3B8BE;
-  --map-dim: #E4DCE0;
-  --map-dim-edge: #B9AEB5;
+  --map-sea: #E4E0D8;
+  --map-land: #F5F2EC;
+  --map-land-edge: #BDB5A8;
+  --map-dim: #E6E1D8;
+  --map-dim-edge: #B3AB9E;
   --map-glow: #26547C;
   --map-house: #FFFFFF;
   --map-solar: #1F3B5C;
-  --map-sky: #E9EEF3;
-  --map-horizon: #F7F2F4;
-  --map-fog: #EEE5E9;
-  --map-plinth: #D9CED4;
+  --map-sky: #ECE9E2;
+  --map-horizon: #F7F5F0;
+  --map-fog: #ECE8E1;
+  --map-plinth: #D6D0C5;
   --map-highload: #B5651D;
-  --map-street: #CFC6CB;
+  --map-street: #D0CABF;
   --map-shadow: rgb(27 38 59 / 0.22);
 
   /* Login stage (isometric centerpiece). */
@@ -198,15 +198,15 @@
 .dark {
   color-scheme: dark;
 
-  --canvas: #0E1318;
-  --surface: #151B23;
-  --surface-muted: #1C242E;
-  --surface-sunken: #0B0F14;
-  --surface-hover: #1F2833;
-  --surface-glass: rgb(21 27 35 / 0.78);
-  --line: #2A3441;
-  --line-subtle: #212A35;
-  --line-strong: #3A4656;
+  --canvas: #0E1013;
+  --surface: #14171C;
+  --surface-muted: #1C2028;
+  --surface-sunken: #0A0C0F;
+  --surface-hover: #20242B;
+  --surface-glass: rgb(20 23 28 / 0.78);
+  --line: #2B3038;
+  --line-subtle: #21252C;
+  --line-strong: #3A404A;
   --ink: #E6EAF0;
   --ink-muted: #A3AEBD;
   --ink-subtle: #8E99A8;
@@ -313,20 +313,20 @@
   --ambient-b: rgb(143 203 124 / 0.04);
   --ambient-c: rgb(255 255 255 / 0.015);
 
-  --map-sea: #0A1016;
-  --map-land: #161D26;
-  --map-land-edge: #34404E;
-  --map-dim: #1D2631;
-  --map-dim-edge: #3B4757;
+  --map-sea: #0B0D10;
+  --map-land: #171A20;
+  --map-land-edge: #343A44;
+  --map-dim: #1E2229;
+  --map-dim-edge: #3A404A;
   --map-glow: #6FA6FF;
-  --map-house: #D8DEE6;
+  --map-house: #D9DCE1;
   --map-solar: #3E6EA8;
-  --map-sky: #070B10;
-  --map-horizon: #18222E;
-  --map-fog: #0D131A;
-  --map-plinth: #0F151C;
+  --map-sky: #090B0D;
+  --map-horizon: #1A1E24;
+  --map-fog: #0E1013;
+  --map-plinth: #101216;
   --map-highload: #E59A4F;
-  --map-street: #2A3440;
+  --map-street: #2A2F37;
   --map-shadow: rgb(0 0 0 / 0.55);
 
   --stage-bg-from: #0A0F15;
@@ -1548,6 +1548,10 @@
   .map-label:hover { border-color: var(--primary); box-shadow: 0 8px 20px -10px var(--shadow-tint-3); }
   .map-label-hood { font-size: 0.75rem; border-color: var(--tone-stroke); }
   .map-label-load { margin-left: 0.125rem; padding-left: 0.375rem; border-left: 1px solid var(--line); font-weight: 500; color: var(--ink-muted); }
+  .map-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 1rem; padding: 0.25rem 0.5rem 0.5rem; border-top: 1px solid var(--line-subtle); margin-top: 0.125rem; }
+  .map-stats dt { font-size: 0.6875rem; color: var(--ink-subtle); }
+  .map-stats dd { font-size: 0.8125rem; font-weight: 600; color: var(--ink); }
+  @media (min-width: 40rem) { .map-stats { grid-template-columns: repeat(4, auto); } }
   .map-label-station { color: var(--primary); border-color: var(--map-glow); font-size: 0.6875rem; }
   .map-label-dot { width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--tone-fill); }
   .map-label-icon {

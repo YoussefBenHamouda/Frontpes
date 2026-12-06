@@ -9,7 +9,7 @@
  * tokens (mapTheme.ts), places from the snapshot.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Box, Home, Layers, Minus, Plus, Square, Sun, X, Zap } from 'lucide-react';
+import { ArrowLeft, Box, Home, Layers, Minus, Plus, Square, Sun, X, Zap } from 'lucide-react';
 import type { AreaNode, BreadcrumbItem, GridSnapshot, NodeId, NodeState } from '@/types';
 import { NODE_STATES } from '@/types';
 import { MOBILE_QUERY } from '@/hooks/useMediaQuery';
@@ -111,6 +111,10 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
                 if (node.level === 'house') latest.current.onOpenHouse(node.id);
                 else if (node.id === current.id) scene?.flyTo(node.id);
                 else latest.current.onFocus(node.id);
+              },
+              onBackdrop: () => {
+                const { focus: current, onFocus: focusNode } = latest.current;
+                if (current.parentId !== null) focusNode(current.parentId);
               },
             },
             prefersReducedMotion(),
@@ -313,6 +317,26 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
               </li>
             ))}
           </ol>
+          {focus.level === 'neighborhood' && (
+            <dl className="map-stats numeric" aria-label={t('map.stats.title', { name: place(focus.name) })}>
+              <div>
+                <dt>{t('map.stats.load')}</dt>
+                <dd>{focus.totalLoadKw === null ? t('common.noData') : t('unit.kwValue', { value: fmt.number(focus.totalLoadKw, 1) })}</dd>
+              </div>
+              <div>
+                <dt>{t('map.stats.households')}</dt>
+                <dd>{focus.houseCount}</dd>
+              </div>
+              <div>
+                <dt>{t('map.stats.transformer')}</dt>
+                <dd>{focus.totalLoadKw === null || focus.capacityKw === null || focus.capacityKw <= 0 ? t('common.noData') : `${fmt.percent((focus.totalLoadKw / focus.capacityKw) * 100, 0)}${focus.transformer === undefined ? '' : ` · ${t('unit.kvaValue', { value: focus.transformer.ratingKva })}`}`}</dd>
+              </div>
+              <div>
+                <dt>{t('map.stats.solar')}</dt>
+                <dd>{focus.greenGenerationKw === null || focus.totalLoadKw === null || focus.totalLoadKw <= 0 ? t('common.noData') : fmt.percent((focus.greenGenerationKw / focus.totalLoadKw) * 100, 0)}</dd>
+              </div>
+            </dl>
+          )}
         </div>
         <div className="map-hud-right">
           <div className="relative flex flex-wrap items-start justify-end gap-2">
@@ -398,6 +422,11 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
 
       {/* Camera controls. */}
       <div className="map-hud map-controls" role="group" aria-label={t('map.controls')}>
+        {focus.parentId !== null && (
+          <button type="button" className="map-ctrl focus-ring" aria-label={t('map.stepOut')} title={t('map.stepOut')} onClick={() => focus.parentId !== null && onFocus(focus.parentId)}>
+            <ArrowLeft aria-hidden="true" className="size-4" />
+          </button>
+        )}
         <button type="button" className="map-ctrl focus-ring" aria-label={t('grid.zoomIn')} title={t('grid.zoomIn')} onClick={() => sceneRef.current?.zoomBy(0.55)}>
           <Plus aria-hidden="true" className="size-4" />
         </button>

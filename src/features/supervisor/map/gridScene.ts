@@ -68,7 +68,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { AreaNode, GridSnapshot, HouseNode, NodeId, NodeState } from '@/types';
 import { NODE_STATES } from '@/types';
-import { COUNTRY_BOUNDS, GOVERNORATES, governorateAt, levelForDistance, project, type MapLevel, type XZ } from './mapGeo';
+import { boundaryDistance, COUNTRY_BOUNDS, GOVERNORATES, governorateAt, levelForDistance, project, type MapLevel, type XZ } from './mapGeo';
 import { LEVEL_REGION_BELOW_KM, LEVEL_STREET_BELOW_KM } from './mapMeta';
 import type { MapPalette } from './mapTheme';
 
@@ -118,6 +118,8 @@ export interface SceneCallbacks {
   readonly onSettle: (focusId: NodeId) => void;
   readonly onHover: (hit: SceneHit | null, x: number, y: number) => void;
   readonly onPick: (hit: SceneHit) => void;
+  /** A click on empty space (or a non-target surface) below the national level: step out one level. */
+  readonly onBackdrop?: () => void;
 }
 
 /* ================================================================== Damper */
@@ -433,6 +435,15 @@ export class GridScene {
   private panels: InstancedMesh | null = null;
   private bands: InstancedMesh | null = null;
   private streets: InstancedMesh | null = null;
+  /** Level-3 district dressing: ground pad + rim (clipped to the parent governorate), house plots, station compound, crossarms, lane lines. */
+  private districtDress: InstancedMesh[] = [];
+  private districtPads: InstancedMesh | null = null;
+  private districtRims: InstancedMesh | null = null;
+  private plotPads: InstancedMesh | null = null;
+  private compounds: InstancedMesh | null = null;
+  private cabinets: InstancedMesh | null = null;
+  private crossarms: InstancedMesh | null = null;
+  private laneLines: InstancedMesh | null = null;
   private beaconPins: { mesh: InstancedMesh; base: Matrix4[]; level: MapLevel; size: number }[] = [];
   private beaconRings: { mesh: InstancedMesh; base: Matrix4[]; level: MapLevel; size: number; material: MeshBasicMaterial }[] = [];
   private selection: Mesh<RingGeometry, MeshBasicMaterial>;
@@ -746,7 +757,10 @@ export class GridScene {
         if (other === hood || other.gov !== hood.gov) continue;
         nearest = Math.min(nearest, Math.hypot(other.hub[0] - hood.hub[0], other.hub[1] - hood.hub[1]));
       }
-      this.hoods.set(hood.node.id, { ...hood, zone: MathUtils.clamp(nearest * 0.42, 0.6, 5) });
+      // Clipped to the parent governorate: a zone can never overhang a neighbour.
+      const parent = GOVERNORATES[hood.gov];
+      const inset = parent === undefined ? Infinity : boundaryDistance(parent, hood.hub[0], hood.hub[1]) * 0.92;
+      this.hoods.set(hood.node.id, { ...hood, zone: Math.max(0.12, Math.min(MathUtils.clamp(nearest * 0.42, 0.6, 5), inset)) });
     }
     this.hoodOrder = [...this.hoods.keys()];
     this.houseOrder = [...this.houses.keys()];
@@ -1034,6 +1048,7 @@ export class GridScene {
     this.streets = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 1, metalness: 0 }), Math.max(1, blocks.size));
     this.streets.count = blocks.size;
     let b = 0;
+    const laneMats: Matrix4[] = [];
     for (const [blockId, members] of blocks) {
       const first = members[0];
       if (first === undefined) continue;
@@ -1045,6 +1060,7 @@ export class GridScene {
       tmpQuat.setFromAxisAngle(UP, first.rotY);
       tmpMatrix.compose(tmpPos.set(cx, y + 0.0003, cz), tmpQuat, tmpScale.set(length, 0.0006, STREET_W));
       this.streets.setMatrixAt(b, tmpMatrix);
+      laneMats.push(tmpMatrix.clone().compose(tmpPos.set(cx, y + 0.0007, cz), tmpQuat, tmpScale.set(length * 0.92, 0.0003, 0.0006)));
       const along = new Vector3(1, 0, 0).applyAxisAngle(UP, first.rotY);
       this.streetRuns.set(blockId, { x: cx - (along.x * length) / 2, z: cz - (along.z * length) / 2, ax: along.x, az: along.z, y, length });
       b += 1;
@@ -1066,6 +1082,7 @@ export class GridScene {
     // LV street feeders: transformer → street start → along the block, on poles.
     const feeders: BufferGeometry[] = [];
     const poleSites: Vector3[] = [];
+    const poleRots: number[] = [];
     for (const [blockId, members] of blocks) {
       const run = this.streetRuns.get(blockId);
       const first = members[0];
@@ -1085,7 +1102,10 @@ export class GridScene {
         curve.add(new QuadraticBezierCurve3(p0, mid, p1));
       }
       feeders.push(tagFlow(new TubeGeometry(curve, 40, 0.0007, 4, false), worst, first?.gov ?? -1, curve.getLength()));
-      for (let d = 0; d <= run.length + 1e-6; d += 0.068) poleSites.push(new Vector3(run.x + run.ax * d, run.y, run.z + run.az * d));
+      for (let d = 0; d <= run.length + 1e-6; d += 0.068) {
+        poleSites.push(new Vector3(run.x + run.ax * d, run.y, run.z + run.az * d));
+        poleRots.push(Math.atan2(-run.ax, -run.az));
+      }
     }
     this.flowMesh(feeders, 0.04, 'neighborhood');
     this.poles = new InstancedMesh(new CylinderGeometry(0.0005, 0.0008, 1, 5).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.7, metalness: 0.2 }), Math.max(1, poleSites.length));
@@ -1114,6 +1134,68 @@ export class GridScene {
       drops.push(tagFlow(geometry, tone, house.gov, length));
     }
     this.flowMesh(drops, 0.012, 'neighborhood', true);
+
+    // District dressing: every delegation reads as one electrical district, not floating houses.
+    this.districtDress = [];
+    const dressLayer = (mesh: InstancedMesh, base: number, order: number) => {
+      mesh.raycast = () => undefined;
+      mesh.renderOrder = order;
+      this.districtDress.push(mesh);
+      this.addLayer(mesh, 'neighborhood', { base });
+    };
+    const nHoods = Math.max(1, hoods.length);
+    this.districtPads = new InstancedMesh(new CylinderGeometry(1, 1, 1, 56).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 1, metalness: 0 }), nHoods);
+    this.districtRims = new InstancedMesh(new RingGeometry(0.975, 1, 72).rotateX(-Math.PI / 2), new MeshBasicMaterial({ depthWrite: false }), nHoods);
+    this.districtPads.count = hoods.length;
+    this.districtRims.count = hoods.length;
+    this.compounds = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), nHoods);
+    this.cabinets = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.5, metalness: 0.3 }), nHoods * 2);
+    this.compounds.count = hoods.length;
+    this.cabinets.count = hoods.length * 2;
+    hoods.forEach((hood, i) => {
+      const top = this.topOf(hood.gov);
+      const parent = GOVERNORATES[hood.gov];
+      // Never wider than the lots need, never past the parent governorate's border.
+      const inset = parent === undefined ? Infinity : boundaryDistance(parent, hood.hub[0], hood.hub[1]) * 0.92;
+      const r = Math.max(0.05, Math.min(hood.radius + 0.05, inset));
+      tmpMatrix.compose(tmpPos.set(hood.hub[0], top + 0.0001, hood.hub[1]), tmpQuat.identity(), tmpScale.set(r, 0.0002, r));
+      this.districtPads?.setMatrixAt(i, tmpMatrix);
+      tmpMatrix.compose(tmpPos.set(hood.hub[0], top + 0.0006, hood.hub[1]), tmpQuat.identity(), tmpScale.set(r, 1, r));
+      this.districtRims?.setMatrixAt(i, tmpMatrix);
+      tmpMatrix.compose(tmpPos.set(hood.hub[0], top + 0.0002, hood.hub[1]), tmpQuat.identity(), tmpScale.set(0.034, 0.0006, 0.026));
+      this.compounds?.setMatrixAt(i, tmpMatrix);
+      [-1, 1].forEach((side, k) => {
+        tmpMatrix.compose(tmpPos.set(hood.hub[0] + side * 0.011, top + 0.0008, hood.hub[1] + 0.006), tmpQuat.identity(), tmpScale.set(0.006, 0.0075, 0.0045));
+        this.cabinets?.setMatrixAt(i * 2 + k, tmpMatrix);
+      });
+    });
+    dressLayer(this.districtPads, 0.55, 0);
+    dressLayer(this.districtRims, 0.95, 1);
+    dressLayer(this.compounds, 1, 1);
+    dressLayer(this.cabinets, 1, 1);
+
+    this.plotPads = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 1, metalness: 0 }), count);
+    this.plotPads.count = houses.length;
+    houses.forEach((house, i) => {
+      tmpQuat.setFromAxisAngle(UP, house.rotY);
+      tmpMatrix.compose(tmpPos.set(house.lot[0], this.topOf(house.gov) + 0.0002, house.lot[1]), tmpQuat, tmpScale.set(HOUSE_W * 1.45, 0.0003, HOUSE_D * 1.7));
+      this.plotPads?.setMatrixAt(i, tmpMatrix);
+    });
+    dressLayer(this.plotPads, 0.9, 1);
+
+    this.crossarms = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 0.7, metalness: 0.2 }), Math.max(1, poleSites.length));
+    this.crossarms.count = poleSites.length;
+    poleSites.forEach((site, i) => {
+      tmpQuat.setFromAxisAngle(UP, poleRots[i] ?? 0);
+      tmpMatrix.compose(tmpPos.set(site.x, site.y + POLE_H, site.z), tmpQuat, tmpScale.set(0.0042, 0.0003, 0.0003));
+      this.crossarms?.setMatrixAt(i, tmpMatrix);
+    });
+    dressLayer(this.crossarms, 1, 2);
+
+    this.laneLines = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), Math.max(1, laneMats.length));
+    this.laneLines.count = laneMats.length;
+    laneMats.forEach((matrix, i) => this.laneLines?.setMatrixAt(i, matrix));
+    dressLayer(this.laneLines, 0.8, 2);
 
     this.addBeacons(
       houses
@@ -1226,6 +1308,18 @@ export class GridScene {
       for (let i = 0; i < this.streets.count; i += 1) this.streets.setColorAt(i, tmpColor.set(palette.street));
       if (this.streets.instanceColor !== null) this.streets.instanceColor.needsUpdate = true;
     }
+    const solid = (mesh: InstancedMesh | null, color: string) => {
+      if (mesh === null) return;
+      for (let i = 0; i < mesh.count; i += 1) mesh.setColorAt(i, tmpColor.set(color));
+      if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
+    };
+    solid(this.districtPads, palette.street);
+    solid(this.districtRims, palette.glow);
+    solid(this.compounds, palette.dimEdge);
+    solid(this.cabinets, palette.glow);
+    solid(this.plotPads, palette.land);
+    solid(this.crossarms, palette.dimEdge);
+    solid(this.laneLines, palette.house);
     for (const group of [...this.beaconPins, ...this.beaconRings]) {
       const states = (group.mesh.userData as { states?: NodeState[] }).states ?? [];
       paint(group.mesh, states, stateColor);
@@ -1375,6 +1469,7 @@ export class GridScene {
   zoomBy(factor: number) {
     this.flight = null;
     this.logD.goal += Math.log(factor);
+    this.clampTier();
     this.clampGoals();
     this.markInput();
   }
@@ -1464,6 +1559,17 @@ export class GridScene {
     this.logD.set(pose.logD);
     this.az.set(pose.az);
     this.polar.set(pose.polar);
+  }
+
+  /** Wheel zoom stays inside the current tier: tiers change only through clicks, breadcrumbs, Back or Esc. */
+  private clampTier() {
+    const [lo, hi] =
+      this.level === 'country'
+        ? [Math.log(LEVEL_REGION_BELOW_KM * 1.02), Infinity]
+        : this.level === 'region'
+          ? [Math.log(LEVEL_STREET_BELOW_KM * 1.02), Math.log(LEVEL_REGION_BELOW_KM * 0.97)]
+          : [Math.log(MIN_DIST), Math.log(LEVEL_STREET_BELOW_KM * 0.97)];
+    this.logD.goal = MathUtils.clamp(this.logD.goal, lo, hi);
   }
 
   private markInput() {
@@ -1594,6 +1700,7 @@ export class GridScene {
       const rect = this.renderer.domElement.getBoundingClientRect();
       const hit = this.pick(event.clientX - rect.left, event.clientY - rect.top);
       if (hit !== null) this.callbacks.onPick(hit);
+      else if (this.level !== 'country') this.callbacks.onBackdrop?.();
     }
   };
 
@@ -1608,7 +1715,8 @@ export class GridScene {
     this.clearHover();
     const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * this.height : event.deltaY;
     const before = this.logD.goal;
-    this.logD.goal = before + delta * 0.0016;
+    this.logD.goal = before + MathUtils.clamp(delta, -90, 90) * 0.0011;
+    this.clampTier();
     this.clampGoals();
     // Zoom about the point under the cursor.
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -1654,6 +1762,7 @@ export class GridScene {
     if (!handled) return;
     event.preventDefault();
     this.flight = null;
+    this.clampTier();
     this.clampGoals();
     this.markInput();
   };
@@ -1813,7 +1922,7 @@ export class GridScene {
     // (homes sit on it even where a lot is close to a neighbouring, lower governorate).
     const ground = this.level === 'neighborhood' && this.focusGov !== -1 ? this.focusGov : this.groundGov(this.tx.x, this.tz.x);
     this.ty.goal = ground === -1 ? BASE_HEIGHT : this.topOf(ground);
-    this.ty.step(dt, 6);
+    this.ty.step(dt, flight !== null ? 16 : 8);
 
     const d = Math.exp(this.logD.x);
     const level = levelForDistance(d);
@@ -1827,7 +1936,10 @@ export class GridScene {
     }
 
     const sinP = Math.sin(this.polar.x);
-    this.camera.position.set(this.tx.x + d * sinP * Math.sin(this.az.x), this.ty.x + d * Math.cos(this.polar.x), this.tz.x + d * sinP * Math.cos(this.az.x));
+    // Never let the camera sit inside a plateau: lift above the highest of the eased target and the goal.
+    const plateauTop = Math.max(this.ty.x, this.ty.goal);
+    const camY = Math.max(this.ty.x + d * Math.cos(this.polar.x), plateauTop + Math.max(0.004, d * 0.06));
+    this.camera.position.set(this.tx.x + d * sinP * Math.sin(this.az.x), camY, this.tz.x + d * sinP * Math.cos(this.az.x));
     this.camera.lookAt(this.tx.x, this.ty.x, this.tz.x);
     this.camera.near = Math.max(0.004, d * 0.02);
     this.camera.far = d * 40 + 600;
@@ -1926,7 +2038,12 @@ export class GridScene {
       const state = this.snapshot?.nodes[label.nodeId]?.state;
       placed.push({ x: ((tmpLabel.x + 1) / 2) * this.width, y: ((1 - tmpLabel.y) / 2) * this.height, label, alert: state !== undefined && ALERT_STATES.has(state) });
     }
-    placed.sort((p, q) => Number(q.label.show === 'country') - Number(p.label.show === 'country') || Number(q.alert) - Number(p.alert));
+    placed.sort(
+      (p, q) =>
+        Number(q.label.nodeId === this.focusId) - Number(p.label.nodeId === this.focusId) ||
+        Number(q.label.show === 'country') - Number(p.label.show === 'country') ||
+        Number(q.alert) - Number(p.alert),
+    );
     const shown = this.shownBoxes;
     shown.length = 0;
     const overlaps = (l: number, t: number, r: number, b: number) => shown.some((o) => l < o.r && r > o.l && t < o.b && b > o.t);

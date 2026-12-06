@@ -60,6 +60,7 @@ import type {
   TriggeredScenario,
   BreadcrumbItem,
 } from '@/types';
+import type { TransformerInfo } from '@/types';
 import { BATTERY_SIZE_RANGE_KWH, CAPACITY_RANGE_BUCKET, PANEL_AREA_M2, PANEL_COUNT_RANGE, INCIDENT_PRIORITIES, NODE_STATE_SEVERITY, PLATFORM_SERVICE_IDS } from '@/types';
 import { useDemoStore } from '@/store/useDemoStore';
 import { DataServiceError, type ClientRequestFilter, type IDataService } from './dataService';
@@ -300,6 +301,15 @@ function rollUp(id: NodeId, level: AreaNode['level'], name: string, parentId: No
   };
 }
 
+/** Standard MV/LV distribution transformer sizes (kVA); the demo picks the smallest that covers an area at 0.9 power factor. */
+const STANDARD_TRANSFORMER_KVA: readonly number[] = [25, 50, 100, 160, 250, 400, 630];
+
+function transformerFor(feederId: string, houseCount: number): TransformerInfo {
+  const requiredKw = houseCount * CAPACITY_KW_PER_HOUSE;
+  const ratingKva = STANDARD_TRANSFORMER_KVA.find((size) => size * 0.9 >= requiredKw) ?? STANDARD_TRANSFORMER_KVA[STANDARD_TRANSFORMER_KVA.length - 1] ?? 630;
+  return { transformerId: `${feederId}-T1`, ratingKva, kind: 'mv_lv' };
+}
+
 function buildSnapshot(nowMs: number): GridSnapshot {
   const { incidents } = data();
   const slot = Math.floor(nowMs / 300_000);
@@ -332,6 +342,7 @@ function buildSnapshot(nowMs: number): GridSnapshot {
         nowMs,
       ),
       geo: { lng: neighborhood.hub[0], lat: neighborhood.hub[1], placement: 'approximate' },
+      transformer: transformerFor(neighborhood.feederId, defs.length),
       ...(region === undefined
         ? {}
         : {

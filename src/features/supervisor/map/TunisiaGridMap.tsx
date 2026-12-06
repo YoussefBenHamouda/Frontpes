@@ -3,12 +3,16 @@
  * (Three.js, lazy chunk) with semantic zoom: National → Governorate → Street.
  * Wheel/pinch and clicks move between levels in both directions; the
  * breadcrumb follows the camera. Only translucent glass HUD floats over the
- * canvas. Colours come from CSS tokens (mapTheme.ts), places from the snapshot.
+ * canvas, including the Urgent Incidents overlay on the right edge. Labels are
+ * rendered once per data change and positioned by the scene via direct DOM
+ * transforms (no React work during camera motion). Colours come from CSS
+ * tokens (mapTheme.ts), places from the snapshot.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Box, Home, Layers, Minus, Plus, Square, Sun, X } from 'lucide-react';
+import { Box, Home, Layers, Minus, Plus, Square, Sun, X, Zap } from 'lucide-react';
 import type { AreaNode, BreadcrumbItem, GridSnapshot, NodeId, NodeState } from '@/types';
 import { NODE_STATES } from '@/types';
+import { MOBILE_QUERY } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n/useT';
 import { cn } from '@/lib/cn';
 import { InlineAlert } from '@/components/ui/Feedback';
@@ -18,6 +22,7 @@ import { NodeHoverCard, useClampedPosition } from '../grid/NodeHoverCard';
 import type { GridScene, SceneHit } from './gridScene';
 import { GOVERNORATE_KEY_BY_ISO, MAP_LEVELS, type MapLevel } from './mapMeta';
 import { prefersReducedMotion, readMapPalette } from './mapTheme';
+import { UrgentIncidents, type UrgentIncident } from './UrgentIncidents';
 
 interface Hover {
   readonly hit: SceneHit;
@@ -32,6 +37,8 @@ interface TunisiaGridMapProps {
   readonly selectedHouseId: NodeId | null;
   readonly onFocus: (nodeId: NodeId) => void;
   readonly onOpenHouse: (nodeId: NodeId) => void;
+  /** Focus an incident target: its area becomes the focus and a home opens in the drawer. */
+  readonly onLocate: (nodeId: NodeId) => void;
   readonly viewSwitch: ReactNode;
   readonly search: ReactNode;
   readonly hoverEnabled: boolean;
@@ -49,7 +56,7 @@ function DimCard({ name, x, y, width, height }: { readonly name: string; readonl
   );
 }
 
-export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus, onOpenHouse, viewSwitch, search, hoverEnabled, help }: TunisiaGridMapProps) {
+export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus, onOpenHouse, onLocate, viewSwitch, search, hoverEnabled, help }: TunisiaGridMapProps) {
   const { t, fmt, place } = useT();
   const viewportRef = useRef<HTMLDivElement>(null);
   const labelLayerRef = useRef<HTMLDivElement>(null);
@@ -62,6 +69,8 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
   const [flat, setFlat] = useState(false);
   const [hover, setHover] = useState<Hover | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
+  // Open by default on desktop; a compact pill on phones so the map stays visible.
+  const [incidentsOpen, setIncidentsOpen] = useState(() => !window.matchMedia(MOBILE_QUERY).matches);
   const [filter, setFilter] = useState<ReadonlySet<NodeState> | null>(null);
   const [size, setSize] = useState({ width: 1, height: 1 });
 
@@ -92,6 +101,7 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
                 cameraFocusRef.current = id;
                 if (id !== latest.current.focus.id) latest.current.onFocus(id);
               },
+              // Called only when the hovered target changes (never per frame or per mouse move).
               onHover: (hit, x, y) => setHover(hit === null ? null : { hit, x, y }),
               onPick: (hit) => {
                 const { snapshot: snap, focus: current } = latest.current;
@@ -162,6 +172,7 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
     sceneRef.current?.setHoverEnabled(hoverEnabled);
     if (!hoverEnabled) setHover(null);
   }, [hoverEnabled, ready]);
+  // Re-read and measure labels after any render that may have changed them (data, language).
   useLayoutEffect(() => sceneRef.current?.refreshLabels());
 
   const regions = useMemo(() => Object.values(snapshot.nodes).filter((node): node is AreaNode => node.level === 'region'), [snapshot]);
@@ -173,6 +184,21 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
     if (node.level === 'house') onOpenHouse(node.id);
     else if (node.id === focus.id) sceneRef.current?.flyTo(node.id);
     else onFocus(node.id);
+  };
+
+  const locateIncident = (item: UrgentIncident) => {
+    setHover(null);
+    // Fly first (focus + selected house effects), then pulse the home's circuit once its street is built.
+    onLocate(item.target);
+    if (item.target === selectedHouseId) sceneRef.current?.flyTo(item.target);
+    sceneRef.current?.pulseCircuit(item.target);
+  };
+
+  const toggleIncidents = () => {
+    if (legendOpen) {
+      setLegendOpen(false);
+      setIncidentsOpen(true);
+    } else setIncidentsOpen((open) => !open);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -233,8 +259,27 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
             {place(node.name)}
           </button>
         ))}
+        {regions.map((node) =>
+          node.feeder === undefined ? null : (
+            <button
+              key={`${node.id}:station`}
+              type="button"
+              data-node={node.id}
+              data-show="region"
+              data-anchor="station"
+              className="map-label map-label-station focus-ring"
+              tabIndex={-1}
+              onClick={() => activate(node.id)}
+              aria-label={t('map.substationLabel', { name: place(node.feeder.substationName) })}
+            >
+              <Zap aria-hidden="true" className="size-3" />
+              {t('map.substationLabel', { name: place(node.feeder.substationName) })}
+            </button>
+          ),
+        )}
         {hoods.map((node) => {
           const Icon = NODE_STATE_SPEC[node.state].icon;
+          const load = node.totalLoadKw === null ? t('common.noData') : t('unit.kwValue', { value: fmt.number(node.totalLoadKw, 0) });
           return (
             <button
               key={node.id}
@@ -244,12 +289,13 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
               data-tone={node.state}
               className="map-label map-label-hood focus-ring"
               onClick={() => activate(node.id)}
-              aria-label={t('grid.nodeAriaArea', { name: place(node.name), state: t(`nodeState.${node.state}`), count: node.houseCount })}
+              aria-label={t('map.delegationAria', { name: place(node.name), state: t(`nodeState.${node.state}`), load, count: node.houseCount })}
             >
               <span className="map-label-icon" aria-hidden="true">
                 <Icon className="size-3" />
               </span>
-              {place(node.name)}
+              <span>{place(node.name)}</span>
+              <span className="map-label-load numeric">{load}</span>
             </button>
           );
         })}
@@ -268,20 +314,22 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
             ))}
           </ol>
         </div>
-        <div className="relative flex flex-wrap items-start justify-end gap-2">
-          <div className="map-hud p-1">{search}</div>
-          <div className="map-hud p-1">{viewSwitch}</div>
-          <button
-            type="button"
-            className={cn('map-hud map-ctrl-lg focus-ring', legendOpen && 'is-active')}
-            aria-expanded={legendOpen}
-            aria-controls="map-legend"
-            aria-label={t('map.legendToggle')}
-            title={t('map.legendToggle')}
-            onClick={() => setLegendOpen((open) => !open)}
-          >
-            {legendOpen ? <X aria-hidden="true" className="size-4" /> : <Layers aria-hidden="true" className="size-4" />}
-          </button>
+        <div className="map-hud-right">
+          <div className="relative flex flex-wrap items-start justify-end gap-2">
+            <div className="map-hud p-1">{search}</div>
+            <div className="map-hud p-1">{viewSwitch}</div>
+            <button
+              type="button"
+              className={cn('map-hud map-ctrl-lg focus-ring', legendOpen && 'is-active')}
+              aria-expanded={legendOpen}
+              aria-controls="map-legend"
+              aria-label={t('map.legendToggle')}
+              title={t('map.legendToggle')}
+              onClick={() => setLegendOpen((open) => !open)}
+            >
+              {legendOpen ? <X aria-hidden="true" className="size-4" /> : <Layers aria-hidden="true" className="size-4" />}
+            </button>
+          </div>
           {legendOpen && (
             <div id="map-legend" className="map-hud map-legend animate-fade-in">
               <p className="text-sm font-semibold text-ink">{focus.level === 'country' ? t('grid.countryName') : place(focus.name)}</p>
@@ -326,8 +374,25 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
                   {t('map.keyBeacon')}
                 </li>
               </ul>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{t('map.networkTitle')}</p>
+              <ul className="mt-1.5 space-y-1.5 text-xs text-ink-muted">
+                <li className="flex items-center gap-2">
+                  <span className="map-key map-key-hv" aria-hidden="true" />
+                  {t('map.keyHv')}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="map-key map-key-mv" aria-hidden="true" />
+                  {t('map.keyMv')}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="map-key map-key-lv" aria-hidden="true" />
+                  {t('map.keyLv')}
+                </li>
+              </ul>
             </div>
           )}
+          {/* Collapsed while the legend is open so the two panels never overlap. */}
+          <UrgentIncidents snapshot={snapshot} open={incidentsOpen && !legendOpen} onToggle={toggleIncidents} onLocate={locateIncident} />
         </div>
       </div>
 

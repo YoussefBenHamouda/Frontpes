@@ -2,18 +2,24 @@
  * Three.js engine for the supervisor Grid Map: a sculptural 3D relief of
  * Tunisia only (no basemap, no tiles, no neighbouring countries).
  * ---------------------------------------------------------------------------
- *   National      24 extruded governorates (height ∝ feeder load), substations
- *                 and flowing transmission arcs between neighbouring substations.
- *   Governorate   Focused governorate stays lit, others recede; delegation hubs
- *                 and flowing feeders from the regional substation.
- *   Street        Street strips per block, instanced houses facing the street,
- *                 gabled roofs, angled PV on prosumers, high-load bands,
- *                 pulsing incident beacons and service drops.
+ *   National      24 extruded governorates (height ∝ feeder load), substation
+ *                 towers with load-stress rings, and an elevated HV transmission
+ *                 backbone (pylons + sagging spans) with directional flow pulses.
+ *   Governorate   Focused governorate stays lit, others recede; a primary
+ *                 substation yard, MV feeders (calm / amber stressed / blinking
+ *                 fault) to each delegation transformer, delegation zone pads.
+ *   Street        LV street feeders on poles, service drops into every house
+ *                 (reverse-flow pulses from prosumers), instanced houses,
+ *                 gabled roofs, angled PV, high-load bands, incident beacons.
+ * Level layers cross-fade continuously with camera distance (no popping), the
+ * camera is exponentially damped, and hover raycasts are throttled and paused
+ * while the camera moves. No allocations or layout reads in the frame loop.
  * This module is only reached through a dynamic import, so `three` lives in its
  * own lazy chunk. Every colour comes from CSS tokens (mapTheme.ts); positions
  * come from the grid snapshot (`geo`, `feeder`, `block`).
  */
 import {
+  AdditiveBlending,
   AmbientLight,
   BoxGeometry,
   BufferAttribute,
@@ -21,6 +27,7 @@ import {
   CanvasTexture,
   CatmullRomCurve3,
   Color,
+  CurvePath,
   CylinderGeometry,
   DirectionalLight,
   DynamicDrawUsage,
@@ -37,6 +44,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  NormalBlending,
   Object3D,
   OctahedronGeometry,
   PerspectiveCamera,
@@ -61,7 +69,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { AreaNode, GridSnapshot, HouseNode, NodeId, NodeState } from '@/types';
 import { NODE_STATES } from '@/types';
 import { COUNTRY_BOUNDS, GOVERNORATES, governorateAt, levelForDistance, project, type MapLevel, type XZ } from './mapGeo';
-import { LEVEL_REGION_BELOW_KM } from './mapMeta';
+import { LEVEL_REGION_BELOW_KM, LEVEL_STREET_BELOW_KM } from './mapMeta';
 import type { MapPalette } from './mapTheme';
 
 /* ================================================================ Constants */
@@ -74,6 +82,19 @@ const PLINTH = 3.5;
 const BOUNDS_PAD = 40;
 const LEVEL_POLAR: Readonly<Record<MapLevel, number>> = { country: 0.58, region: 0.82, neighborhood: 0.98 };
 const ALERT_STATES: ReadonlySet<NodeState> = new Set(['ai_anomaly', 'confirmed_fault', 'power_off', 'under_investigation']);
+/** Load / rated capacity above which a feeder or substation reads as stressed. */
+const STRESS_RATIO = 0.85;
+/** Elevated HV line height above the plateau (km, strongly exaggerated so the backbone reads at national scale). */
+const PYLON_H = 9;
+/** LV pole height (km). */
+const POLE_H = 0.009;
+/** Camera damping speeds (1/s) for `1 - exp(-speed * dt)`. */
+const DAMP_MOVE = 9;
+const DAMP_TURN = 10;
+/** Idle hover raycasts are throttled to ~25 Hz. */
+const HOVER_INTERVAL_MS = 40;
+/** A clicked incident's circuit pulses for this long (ms). */
+const PULSE_MS = 9000;
 
 /* House footprint (km). Lots are 34 m apart along the street, rows 32 m apart. */
 const HOUSE_W = 0.02;
@@ -81,6 +102,10 @@ const HOUSE_D = 0.014;
 const HOUSE_H = { standard: 0.0068, high_load: 0.0115, prosumer: 0.0075 } as const;
 const ROOF_H = 0.0055;
 const STREET_W = 0.011;
+
+/** Flow colour slot: a node state, or a healthy-but-stressed asset (amber). */
+type FlowTone = NodeState | 'stressed';
+const STRESSED_INDEX = NODE_STATES.length;
 
 export interface SceneHit {
   readonly nodeId: NodeId | null;
@@ -95,34 +120,29 @@ export interface SceneCallbacks {
   readonly onPick: (hit: SceneHit) => void;
 }
 
-/* ================================================================== Spring */
-/** Critically damped spring (implicit integration, stable at any frame rate). */
+/* ================================================================== Damper */
+/**
+ * Frame-rate-independent exponential damping toward a goal:
+ * x += (goal − x) · (1 − e^(−speed·dt)). No overshoot, no jitter at any fps
+ * (dt is clamped to 0.05 s by the frame loop).
+ */
 class Spring {
   x: number;
-  v = 0;
   goal: number;
   constructor(value: number) {
     this.x = value;
     this.goal = value;
   }
-  step(dt: number, omega: number) {
-    const f = 1 + 2 * dt * omega;
-    const oo = omega * omega;
-    const hoo = dt * oo;
-    const hhoo = dt * hoo;
-    const detInv = 1 / (f + hhoo);
-    const x = (f * this.x + dt * this.v + hhoo * this.goal) * detInv;
-    const v = (this.v + hoo * (this.goal - this.x)) * detInv;
-    this.x = x;
-    this.v = v;
+  step(dt: number, speed: number) {
+    const delta = this.goal - this.x;
+    this.x = Math.abs(delta) < 1e-6 ? this.goal : this.x + delta * (1 - Math.exp(-speed * dt));
   }
   set(value: number) {
     this.x = value;
     this.goal = value;
-    this.v = 0;
   }
   get busy(): boolean {
-    return Math.abs(this.goal - this.x) > 1e-4 || Math.abs(this.v) > 1e-3;
+    return Math.abs(this.goal - this.x) > 1e-3;
   }
 }
 
@@ -148,14 +168,17 @@ const FLOW_VERTEX = /* glsl */ `
 attribute float aState;
 attribute float aGroup;
 attribute float aLen;
-uniform vec3 uColors[6];
+uniform vec3 uColors[7];
 uniform float uFocus;
 varying float vDist;
 varying vec3 vColor;
 varying float vDim;
+varying float vFault;
 void main() {
   vDist = uv.x * aLen;
-  vColor = uColors[int(aState + 0.5)];
+  int s = int(aState + 0.5);
+  vColor = uColors[s];
+  vFault = (s == 2 || s == 3) ? 1.0 : 0.0;
   vDim = (uFocus < -0.5 || abs(aGroup - uFocus) < 0.5) ? 0.0 : 1.0;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
@@ -169,12 +192,15 @@ uniform vec3 uDimColor;
 varying float vDist;
 varying vec3 vColor;
 varying float vDim;
+varying float vFault;
 void main() {
-  float phase = fract(vDist / uDash - uTime);
+  // Directional energy pulses; fault circuits run faster and blink.
+  float phase = fract(vDist / uDash - uTime * (1.0 + vFault * 1.6));
   float pulse = smoothstep(0.0, 0.18, phase) * (1.0 - smoothstep(0.32, 0.62, phase));
-  vec3 color = mix(vColor, uGlow, pulse * 0.55);
+  float blink = 1.0 - vFault * 0.5 * (0.5 + 0.5 * sin(uTime * 16.0));
+  vec3 color = mix(vColor, uGlow, pulse * 0.55 * (1.0 - vFault * 0.7));
   color = mix(color, uDimColor, vDim * 0.8);
-  float alpha = uOpacity * (0.5 + 0.5 * pulse) * (1.0 - vDim * 0.65);
+  float alpha = uOpacity * (0.45 + 0.55 * pulse) * (1.0 - vDim * 0.65) * blink;
   gl_FragColor = vec4(color, alpha);
   #include <colorspace_fragment>
 }`;
@@ -186,7 +212,7 @@ function flowMaterial(dashKm: number): ShaderMaterial {
     transparent: true,
     depthWrite: false,
     uniforms: {
-      uColors: { value: NODE_STATES.map(() => new Color()) },
+      uColors: { value: Array.from({ length: STRESSED_INDEX + 1 }, () => new Color()) },
       uFocus: { value: -1 },
       uTime: { value: 0 },
       uOpacity: { value: 0 },
@@ -197,18 +223,51 @@ function flowMaterial(dashKm: number): ShaderMaterial {
   });
 }
 
-function stateIndex(state: NodeState): number {
-  return NODE_STATES.indexOf(state);
+function stateIndex(tone: FlowTone): number {
+  return tone === 'stressed' ? STRESSED_INDEX : NODE_STATES.indexOf(tone);
+}
+
+/** Healthy assets above STRESS_RATIO of their rated capacity read as stressed (amber). */
+function stressOf(node: AreaNode): FlowTone {
+  if (ALERT_STATES.has(node.state)) return node.state;
+  const ratio = node.totalLoadKw !== null && node.capacityKw !== null && node.capacityKw > 0 ? node.totalLoadKw / node.capacityKw : 0;
+  return ratio > STRESS_RATIO ? 'stressed' : 'normal';
+}
+
+/** Straight polyline as LineSegments-ready geometry with a 0→1 `uv.x` along its length. */
+function polylineGeometry(points: readonly Vector3[]): { geometry: BufferGeometry; length: number } {
+  let length = 0;
+  const cumulative = [0];
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (a !== undefined && b !== undefined) length += a.distanceTo(b);
+    cumulative.push(length);
+  }
+  const segments = Math.max(0, points.length - 1);
+  const positions = new Float32Array(segments * 6);
+  const uvs = new Float32Array(segments * 4);
+  for (let i = 0; i < segments; i += 1) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (a === undefined || b === undefined) continue;
+    positions.set([a.x, a.y, a.z, b.x, b.y, b.z], i * 6);
+    const u0 = (cumulative[i] ?? 0) / Math.max(1e-9, length);
+    const u1 = (cumulative[i + 1] ?? 0) / Math.max(1e-9, length);
+    uvs.set([u0, 0, u1, 0], i * 4);
+  }
+  const geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3)).setAttribute('uv', new BufferAttribute(uvs, 2));
+  return { geometry, length };
 }
 
 /** Adds the flow attributes to a geometry (one value per vertex). */
-function tagFlow(geometry: BufferGeometry, state: NodeState, group: number, lengthKm: number): BufferGeometry {
+function tagFlow(geometry: BufferGeometry, state: FlowTone, group: number, lengthKm: number): BufferGeometry {
   const count = geometry.getAttribute('position').count;
   const fill = (value: number) => new BufferAttribute(new Float32Array(count).fill(value), 1);
   geometry.setAttribute('aState', fill(stateIndex(state)));
   geometry.setAttribute('aGroup', fill(group));
   geometry.setAttribute('aLen', fill(lengthKm));
-  geometry.deleteAttribute('normal');
+  if (geometry.getAttribute('normal') !== undefined) geometry.deleteAttribute('normal');
   return geometry;
 }
 
@@ -219,6 +278,7 @@ interface RegionInfo {
   readonly center: XZ;
   readonly radius: number;
   readonly station: XZ;
+  readonly stress: FlowTone;
 }
 
 interface HoodInfo {
@@ -226,6 +286,8 @@ interface HoodInfo {
   readonly gov: number;
   readonly hub: XZ;
   readonly radius: number;
+  /** Radius (km) of the delegation zone pad drawn at governorate level. */
+  readonly zone: number;
 }
 
 interface HouseInfo {
@@ -242,16 +304,52 @@ interface LabelEntry {
   readonly el: HTMLElement;
   readonly nodeId: NodeId;
   readonly show: MapLevel;
+  readonly anchor: 'area' | 'station';
   readonly gov: number;
+  /** Measured once (refreshLabels), never read in the frame loop. */
+  w: number;
+  h: number;
+  transform: string;
+  opacity: number;
+  shown: boolean;
 }
 
 interface Layer {
   readonly object: Object3D;
   readonly level: MapLevel | 'region+country';
+  readonly materials: readonly Material[];
+  /** Opacity at full fade, per material. */
+  readonly base: readonly number[];
+  /** false: opacity is driven elsewhere (beacon rings). */
+  readonly managed: boolean;
   fade: number;
 }
 
+interface StreetRun {
+  readonly x: number;
+  readonly z: number;
+  readonly ax: number;
+  readonly az: number;
+  readonly y: number;
+  readonly length: number;
+}
+
+/** Continuous level weights (0–1) derived from camera distance. */
+interface LevelWeights {
+  country: number;
+  region: number;
+  street: number;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 const tmpMatrix = new Matrix4();
+const tmpLabel = new Vector3();
+const tmpNdc = new Vector2();
+const tmpPlane = new Plane();
 const tmpQuat = new Quaternion();
 const tmpQuat2 = new Quaternion();
 const tmpPos = new Vector3();
@@ -307,6 +405,7 @@ export class GridScene {
   /* Data layers (rebuilt on snapshot change). */
   private dynamic = new Group();
   private layers: Layer[] = [];
+  private layerByObject = new Map<Object3D, Layer>();
   private flowMaterials: ShaderMaterial[] = [];
   private snapshot: GridSnapshot | null = null;
   private regions = new Map<NodeId, RegionInfo>();
@@ -316,6 +415,17 @@ export class GridScene {
   private hoodOrder: NodeId[] = [];
   private houseOrder: NodeId[] = [];
   private substations: InstancedMesh | null = null;
+  private stationRings: InstancedMesh | null = null;
+  private stationRingTones: FlowTone[] = [];
+  private pylons: InstancedMesh | null = null;
+  private yardPads: InstancedMesh | null = null;
+  private yardTanks: InstancedMesh | null = null;
+  private yardRings: InstancedMesh | null = null;
+  private zonePads: InstancedMesh | null = null;
+  private zoneRings: InstancedMesh | null = null;
+  private poles: InstancedMesh | null = null;
+  private streetRuns = new Map<string, StreetRun>();
+  private pulse: { mesh: Mesh<BufferGeometry, ShaderMaterial>; until: number } | null = null;
   private hoodDisks: InstancedMesh | null = null;
   private transformers: InstancedMesh | null = null;
   private houseBodies: InstancedMesh | null = null;
@@ -350,6 +460,11 @@ export class GridScene {
   private pointers = new Map<number, { x: number; y: number; startX: number; startY: number; button: number; mod: boolean }>();
   private pinch: { dist: number; angle: number; midX: number; midY: number } | null = null;
   private pendingHover: { x: number; y: number } | null = null;
+  private lastHoverPick = 0;
+  private readonly weights: LevelWeights = { country: 1, region: 0, street: 0 };
+  private groundCache = { x: Number.NaN, z: Number.NaN, gov: -1 };
+  private readonly placed: { x: number; y: number; label: LabelEntry; alert: boolean }[] = [];
+  private readonly shownBoxes: { l: number; t: number; r: number; b: number }[] = [];
   private labels: LabelEntry[] = [];
   private labelLayer: HTMLElement | null = null;
   private frame = 0;
@@ -403,6 +518,7 @@ export class GridScene {
     container.addEventListener('keydown', this.onKeyDown);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.start();
+    (window as unknown as Record<string, unknown>).__dbgScene = this; // DEBUG-TEMP
   }
 
   /* ------------------------------------------------------------- Lifecycle */
@@ -444,6 +560,7 @@ export class GridScene {
   }
 
   private resize() {
+    this.measureLabels();
     const rect = this.container.getBoundingClientRect();
     this.width = Math.max(1, rect.width);
     this.height = Math.max(1, rect.height);
@@ -535,17 +652,23 @@ export class GridScene {
       this.shadow.material.needsUpdate = true;
     }
     this.selection.material.color.set(palette.glow);
-    for (const material of this.flowMaterials) {
-      const colors = material.uniforms.uColors?.value as Color[] | undefined;
-      colors?.forEach((color, i) => {
-        const state = NODE_STATES[i];
-        if (state !== undefined) color.set(palette.state[state]);
-      });
-      (material.uniforms.uGlow?.value as Color | undefined)?.set(palette.glow);
-      (material.uniforms.uDimColor?.value as Color | undefined)?.set(palette.dimEdge);
-    }
+    for (const material of this.flowMaterials) this.paintFlow(material);
+    if (this.pulse !== null) this.paintFlow(this.pulse.mesh.material);
     this.paintInstances();
     this.updateGovGoals(true);
+  }
+
+  /** Flow colours: node states, amber for stressed assets; glow is additive in dark mode. */
+  private paintFlow(material: ShaderMaterial) {
+    const palette = this.palette;
+    const colors = material.uniforms.uColors?.value as Color[] | undefined;
+    colors?.forEach((color, i) => {
+      const state = NODE_STATES[i];
+      color.set(state === undefined ? palette.highLoad : state === 'normal' ? palette.glow : palette.state[state]);
+    });
+    (material.uniforms.uGlow?.value as Color | undefined)?.set(palette.house);
+    (material.uniforms.uDimColor?.value as Color | undefined)?.set(palette.dimEdge);
+    material.blending = palette.dark ? AdditiveBlending : NormalBlending;
   }
 
   /* ------------------------------------------------------------- Data */
@@ -556,7 +679,10 @@ export class GridScene {
     this.dynamic = new Group();
     this.scene.add(this.dynamic);
     this.layers = [];
+    this.layerByObject.clear();
     this.flowMaterials = [];
+    this.streetRuns.clear();
+    this.clearPulse();
     this.beaconPins = [];
     this.beaconRings = [];
     this.regions.clear();
@@ -578,7 +704,7 @@ export class GridScene {
       const shape = GOVERNORATES[gov];
       if (shape === undefined) continue;
       const station = node.feeder === undefined ? nodeXZ(node) : project(node.feeder.substationGeo.lng, node.feeder.substationGeo.lat);
-      const info: RegionInfo = { node, gov, center: shape.label, radius: shape.radiusKm, station: station ?? shape.label };
+      const info: RegionInfo = { node, gov, center: shape.label, radius: shape.radiusKm, station: station ?? shape.label, stress: stressOf(node) };
       this.regions.set(node.id, info);
       this.regionByGov.set(gov, info);
       this.govHeights[gov] = BASE_HEIGHT + LOAD_HEIGHT * Math.sqrt((node.totalLoadKw ?? 0) / maxLoad);
@@ -586,7 +712,7 @@ export class GridScene {
         const hood = area(hoodId);
         const hub = hood === undefined ? undefined : nodeXZ(hood);
         if (hood === undefined || hub === undefined) continue;
-        this.hoods.set(hood.id, { node: hood, gov, hub, radius: 0.08 });
+        this.hoods.set(hood.id, { node: hood, gov, hub, radius: 0.08, zone: 1 });
         hood.childIds.forEach((houseId) => {
           const house = snapshot.nodes[houseId];
           if (house === undefined || house.level !== 'house') return;
@@ -613,25 +739,53 @@ export class GridScene {
       const r = Math.hypot(house.lot[0] - parent.hub[0], house.lot[1] - parent.hub[1]);
       if (r > parent.radius) this.hoods.set(parent.node.id, { ...parent, radius: r });
     }
+    // Delegation zone radius: ~0.42 × distance to the nearest sibling hub, 0.6–5 km.
+    for (const hood of this.hoods.values()) {
+      let nearest = 12;
+      for (const other of this.hoods.values()) {
+        if (other === hood || other.gov !== hood.gov) continue;
+        nearest = Math.min(nearest, Math.hypot(other.hub[0] - hood.hub[0], other.hub[1] - hood.hub[1]));
+      }
+      this.hoods.set(hood.node.id, { ...hood, zone: MathUtils.clamp(nearest * 0.42, 0.6, 5) });
+    }
     this.hoodOrder = [...this.hoods.keys()];
     this.houseOrder = [...this.houses.keys()];
 
+    if (this.focusId !== null) this.focusGov = this.govOf(this.focusId);
     this.buildNational();
     this.buildRegional();
     this.buildStreets();
+    for (const material of this.flowMaterials) this.paintFlow(material);
     this.paintInstances();
     this.updateGovGoals(true);
     this.updateSelection();
-    if (this.focusId !== null) this.focusGov = this.govOf(this.focusId);
+    this.groundCache.x = Number.NaN;
+    // Compile every layer's shaders now so the first cross-fade never stalls the GPU.
+    for (const layer of this.layers) layer.object.visible = true;
+    this.renderer.compile(this.scene, this.camera);
   }
 
   private topOf(gov: number): number {
     return this.govHeights[gov] ?? BASE_HEIGHT;
   }
 
-  private addLayer(object: Object3D, level: Layer['level']) {
+  /** Size factor for governorate-level hardware, so small governorates (Grand Tunis) are not crowded. */
+  private hwScale(gov: number): number {
+    return MathUtils.clamp((GOVERNORATES[gov]?.radiusKm ?? 70) / 70, 0.3, 1);
+  }
+
+  /** Registers a level layer: its materials become transparent once (no recompiles later) and fade with the level weight. */
+  private addLayer(object: Object3D, level: Layer['level'], options: { base?: number; managed?: boolean } = {}) {
     this.dynamic.add(object);
-    this.layers.push({ object, level, fade: 0 });
+    const material = (object as Partial<Mesh>).material as Material | Material[] | undefined;
+    const materials = material === undefined ? [] : Array.isArray(material) ? material : [material];
+    for (const item of materials) {
+      item.transparent = true;
+      if (!(item instanceof ShaderMaterial)) item.opacity = 0;
+    }
+    const layer: Layer = { object, level, materials, base: materials.map(() => options.base ?? 1), managed: options.managed ?? true, fade: 0 };
+    this.layers.push(layer);
+    this.layerByObject.set(object, layer);
   }
 
   private flowMesh(geometries: BufferGeometry[], dashKm: number, level: Layer['level'], lines = false) {
@@ -640,6 +794,8 @@ export class GridScene {
     for (const geometry of geometries) geometry.dispose();
     if (merged === null) return;
     const material = flowMaterial(dashKm);
+    const focus = material.uniforms.uFocus;
+    if (focus !== undefined) focus.value = this.focusGov;
     this.flowMaterials.push(material);
     const object = lines ? new LineSegments(merged, material) : new Mesh(merged, material);
     object.raycast = () => undefined;
@@ -647,21 +803,41 @@ export class GridScene {
     this.addLayer(object, level);
   }
 
-  /** National: substations and arcs between each substation and its two nearest neighbours. */
+  /** Plateau height under a world point (build time only). */
+  private groundAtPoint(x: number, z: number): number {
+    const shape = governorateAt(x, z);
+    return shape === undefined ? BASE_HEIGHT : this.topOf(GOVERNORATES.indexOf(shape));
+  }
+
+  /**
+   * National HV backbone: substation towers with load-stress rings, and each
+   * substation linked to its two nearest neighbours by an elevated line hung
+   * on pylons (sagging spans, ~24 km apart) carrying directional flow pulses.
+   */
   private buildNational() {
     const regions = [...this.regions.values()];
     const station = new CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0);
     this.substations = new InstancedMesh(station, new MeshStandardMaterial({ roughness: 0.5, metalness: 0.1, emissiveIntensity: 0.35 }), Math.max(1, regions.length));
     this.substations.count = regions.length;
+    this.stationRings = new InstancedMesh(new RingGeometry(0.66, 1, 48).rotateX(-Math.PI / 2), new MeshBasicMaterial({ depthWrite: false }), Math.max(1, regions.length));
+    this.stationRings.count = regions.length;
+    this.stationRingTones = regions.map((region) => region.stress);
     regions.forEach((region, i) => {
-      tmpMatrix.compose(tmpPos.set(region.station[0], this.topOf(region.gov), region.station[1]), tmpQuat.identity(), tmpScale.set(2.1, 4.2, 2.1));
+      const top = this.topOf(region.gov);
+      tmpMatrix.compose(tmpPos.set(region.station[0], top, region.station[1]), tmpQuat.identity(), tmpScale.set(3, PYLON_H - 0.3, 3));
       this.substations?.setMatrixAt(i, tmpMatrix);
+      tmpMatrix.compose(tmpPos.set(region.station[0], top + 0.06, region.station[1]), tmpQuat.identity(), tmpScale.set(11, 1, 11));
+      this.stationRings?.setMatrixAt(i, tmpMatrix);
     });
     this.substations.raycast = () => undefined;
-    this.addLayer(this.substations, 'region+country');
+    this.stationRings.raycast = () => undefined;
+    this.stationRings.renderOrder = 1;
+    this.addLayer(this.substations, 'country');
+    this.addLayer(this.stationRings, 'country', { base: 0.85 });
 
     const seen = new Set<string>();
     const tubes: BufferGeometry[] = [];
+    const pylonSites: Vector3[] = [];
     for (const a of regions) {
       const nearest = regions
         .filter((b) => b !== a)
@@ -672,62 +848,135 @@ export class GridScene {
         const key = [a.node.id, b.node.id].sort().join('|');
         if (seen.has(key)) continue;
         seen.add(key);
-        const start = new Vector3(a.station[0], this.topOf(a.gov) + 4.2, a.station[1]);
-        const end = new Vector3(b.station[0], this.topOf(b.gov) + 4.2, b.station[1]);
-        const mid = start.clone().lerp(end, 0.5);
-        mid.y += 6 + d * 0.22;
-        const curve = new QuadraticBezierCurve3(start, mid, end);
-        const worst = ALERT_STATES.has(a.node.state) ? a.node.state : ALERT_STATES.has(b.node.state) ? b.node.state : 'normal';
-        tubes.push(tagFlow(new TubeGeometry(curve, 40, 0.55, 5, false), worst, -2, curve.getLength()));
+        const spans = Math.max(1, Math.round(d / 24));
+        const path = new CurvePath<Vector3>();
+        let prev = new Vector3(a.station[0], this.topOf(a.gov) + PYLON_H, a.station[1]);
+        for (let i = 1; i <= spans; i += 1) {
+          const t = i / spans;
+          const x = MathUtils.lerp(a.station[0], b.station[0], t);
+          const z = MathUtils.lerp(a.station[1], b.station[1], t);
+          const ground = i === spans ? this.topOf(b.gov) : this.groundAtPoint(x, z);
+          const next = new Vector3(x, ground + PYLON_H, z);
+          const mid = prev.clone().lerp(next, 0.5);
+          mid.y -= Math.min(2.6, prev.distanceTo(next) * 0.07);
+          path.add(new QuadraticBezierCurve3(prev, mid, next));
+          if (i < spans) pylonSites.push(new Vector3(x, ground, z));
+          prev = next;
+        }
+        const tone: FlowTone = ALERT_STATES.has(a.node.state) ? a.node.state : ALERT_STATES.has(b.node.state) ? b.node.state : a.stress === 'stressed' || b.stress === 'stressed' ? 'stressed' : 'normal';
+        tubes.push(tagFlow(new TubeGeometry(path, spans * 14, 1.9, 6, false), tone, -2, path.getLength()));
       }
     }
     this.flowMesh(tubes, 26, 'country');
 
+    // Lattice-like pylons: tapered 4-sided masts under each span joint.
+    this.pylons = new InstancedMesh(new CylinderGeometry(0.5, 2.2, 1, 4).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.55, metalness: 0.4 }), Math.max(1, pylonSites.length));
+    this.pylons.count = pylonSites.length;
+    pylonSites.forEach((site, i) => {
+      tmpMatrix.compose(site, tmpQuat.identity(), tmpScale.set(1, PYLON_H, 1));
+      this.pylons?.setMatrixAt(i, tmpMatrix);
+    });
+    this.pylons.raycast = () => undefined;
+    this.addLayer(this.pylons, 'country');
+
     // Regional incident beacons (on substations).
     const alerting = regions.filter((region) => ALERT_STATES.has(region.node.state));
     this.addBeacons(
-      alerting.map((region) => ({ x: region.station[0], y: this.topOf(region.gov) + 4.2, z: region.station[1], state: region.node.state })),
+      alerting.map((region) => ({ x: region.station[0], y: this.topOf(region.gov) + PYLON_H, z: region.station[1], state: region.node.state })),
       'country',
       7,
     );
   }
 
-  /** Governorate: delegation hubs and feeders from the regional substation. */
+  /**
+   * Governorate MV network: a primary substation yard per governorate (pad,
+   * two transformer tanks, stress ring), MV feeders from it to every delegation
+   * distribution transformer, and a translucent zone pad per delegation.
+   */
   private buildRegional() {
+    const regions = [...this.regions.values()];
     const hoods = this.hoodOrder.map((id) => this.hoods.get(id)).filter((hood): hood is HoodInfo => hood !== undefined);
-    const disk = new CylinderGeometry(1, 1, 1, 36).translate(0, 0.5, 0);
-    this.hoodDisks = new InstancedMesh(disk, new MeshStandardMaterial({ roughness: 0.55, metalness: 0.05, transparent: true }), Math.max(1, hoods.length));
+    const n = Math.max(1, regions.length);
+    this.yardPads = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.8, metalness: 0.05 }), n);
+    this.yardTanks = new InstancedMesh(new BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.35, metalness: 0.45, emissiveIntensity: 0.3 }), n * 2);
+    this.yardRings = new InstancedMesh(new RingGeometry(0.88, 1, 64).rotateX(-Math.PI / 2), new MeshBasicMaterial({ depthWrite: false }), n);
+    this.yardPads.count = regions.length;
+    this.yardTanks.count = regions.length * 2;
+    this.yardRings.count = regions.length;
+    regions.forEach((region, i) => {
+      const [x, z] = region.station;
+      const top = this.topOf(region.gov);
+      const f = this.hwScale(region.gov);
+      tmpMatrix.compose(tmpPos.set(x, top, z), tmpQuat.identity(), tmpScale.set(3.2 * f, 0.22 * f, 2.4 * f));
+      this.yardPads?.setMatrixAt(i, tmpMatrix);
+      for (const side of [0, 1]) {
+        tmpMatrix.compose(tmpPos.set(x + (side === 0 ? -0.75 : 0.75) * f, top + 0.22 * f, z), tmpQuat.identity(), tmpScale.set(0.9 * f, 1.35 * f, 1.1 * f));
+        this.yardTanks?.setMatrixAt(i * 2 + side, tmpMatrix);
+      }
+      tmpMatrix.compose(tmpPos.set(x, top + 0.05, z), tmpQuat.identity(), tmpScale.set(3.4 * f, 1, 3.4 * f));
+      this.yardRings?.setMatrixAt(i, tmpMatrix);
+    });
+    for (const mesh of [this.yardPads, this.yardTanks, this.yardRings]) mesh.raycast = () => undefined;
+    this.addLayer(this.yardPads, 'region');
+    this.addLayer(this.yardTanks, 'region');
+    this.addLayer(this.yardRings, 'region', { base: 0.9 });
+
+    // Delegation zone pads (approximate areas around each delegation hub) and their rims.
+    this.zonePads = new InstancedMesh(new CylinderGeometry(1, 1, 1, 48).translate(0, 0.5, 0), new MeshBasicMaterial({ depthWrite: false }), Math.max(1, hoods.length));
+    this.zoneRings = new InstancedMesh(new RingGeometry(0.94, 1, 72).rotateX(-Math.PI / 2), new MeshBasicMaterial({ depthWrite: false }), Math.max(1, hoods.length));
+    this.zonePads.count = hoods.length;
+    this.zoneRings.count = hoods.length;
+    hoods.forEach((hood, i) => {
+      const top = this.topOf(hood.gov);
+      tmpMatrix.compose(tmpPos.set(hood.hub[0], top + 0.01, hood.hub[1]), tmpQuat.identity(), tmpScale.set(hood.zone, 0.04, hood.zone));
+      this.zonePads?.setMatrixAt(i, tmpMatrix);
+      tmpMatrix.compose(tmpPos.set(hood.hub[0], top + 0.06, hood.hub[1]), tmpQuat.identity(), tmpScale.set(hood.zone, 1, hood.zone));
+      this.zoneRings?.setMatrixAt(i, tmpMatrix);
+    });
+    this.zonePads.raycast = () => undefined;
+    this.zoneRings.raycast = () => undefined;
+    this.zonePads.renderOrder = 1;
+    this.zoneRings.renderOrder = 1;
+    this.addLayer(this.zonePads, 'region', { base: 0.16 });
+    this.addLayer(this.zoneRings, 'region', { base: 0.7 });
+
+    // Distribution transformers at delegation hubs (pickable).
+    const disk = new CylinderGeometry(1, 1, 1, 12).translate(0, 0.5, 0);
+    this.hoodDisks = new InstancedMesh(disk, new MeshStandardMaterial({ roughness: 0.45, metalness: 0.25, emissiveIntensity: 0.25 }), Math.max(1, hoods.length));
     this.hoodDisks.count = hoods.length;
     hoods.forEach((hood, i) => {
-      tmpMatrix.compose(tmpPos.set(hood.hub[0], this.topOf(hood.gov), hood.hub[1]), tmpQuat.identity(), tmpScale.set(1.25, 0.9, 1.25));
+      const f = this.hwScale(hood.gov);
+      tmpMatrix.compose(tmpPos.set(hood.hub[0], this.topOf(hood.gov), hood.hub[1]), tmpQuat.identity(), tmpScale.set(0.7 * f, 1.1 * f, 0.7 * f));
       this.hoodDisks?.setMatrixAt(i, tmpMatrix);
     });
     this.hoodDisks.computeBoundingSphere();
-    this.addLayer(this.hoodDisks, 'region');
+    this.addLayer(this.hoodDisks, 'region', { base: 0.95 });
 
+    // MV feeders: yard → each delegation transformer (calm, amber when stressed, blinking red on fault).
     const tubes: BufferGeometry[] = [];
     for (const hood of hoods) {
       const region = this.regionByGov.get(hood.gov);
       if (region === undefined) continue;
       const top = this.topOf(hood.gov);
-      const start = new Vector3(region.station[0], top + 4.2, region.station[1]);
-      const end = new Vector3(hood.hub[0], top + 0.9, hood.hub[1]);
+      const f = this.hwScale(hood.gov);
+      const start = new Vector3(region.station[0], top + 1.6 * f, region.station[1]);
+      const end = new Vector3(hood.hub[0], top + 1.1 * f, hood.hub[1]);
       const d = start.distanceTo(end);
       const mid = start.clone().lerp(end, 0.5);
-      mid.y += 1.5 + d * 0.18;
+      mid.y += (0.6 + d * 0.1) * f;
       const curve = new QuadraticBezierCurve3(start, mid, end);
-      tubes.push(tagFlow(new TubeGeometry(curve, 32, 0.16, 5, false), hood.node.state, hood.gov, curve.getLength()));
+      tubes.push(tagFlow(new TubeGeometry(curve, 32, 0.32 * f, 6, false), stressOf(hood.node), hood.gov, curve.getLength()));
     }
-    this.flowMesh(tubes, 4, 'region');
+    this.flowMesh(tubes, 3, 'region');
 
     this.addBeacons(
-      hoods.filter((hood) => ALERT_STATES.has(hood.node.state)).map((hood) => ({ x: hood.hub[0], y: this.topOf(hood.gov) + 0.9, z: hood.hub[1], state: hood.node.state })),
+      hoods.filter((hood) => ALERT_STATES.has(hood.node.state)).map((hood) => ({ x: hood.hub[0], y: this.topOf(hood.gov) + 1.1 * this.hwScale(hood.gov), z: hood.hub[1], state: hood.node.state })),
       'region',
-      1.6,
+      0.9,
     );
   }
 
-  /** Street: blocks, houses, roofs, PV, high-load bands, drops, transformers, beacons. */
+  /** Street LV network: blocks, houses, roofs, PV, high-load bands, poles, LV feeders, service drops, beacons. */
   private buildStreets() {
     const houses = this.houseOrder.map((id) => this.houses.get(id)).filter((house): house is HouseInfo => house !== undefined);
     const count = Math.max(1, houses.length);
@@ -784,7 +1033,6 @@ export class GridScene {
     }
     this.streets = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ roughness: 1, metalness: 0 }), Math.max(1, blocks.size));
     this.streets.count = blocks.size;
-    const streetStart = new Map<string, { x: number; z: number; ax: number; az: number; y: number }>();
     let b = 0;
     for (const [blockId, members] of blocks) {
       const first = members[0];
@@ -798,13 +1046,13 @@ export class GridScene {
       tmpMatrix.compose(tmpPos.set(cx, y + 0.0003, cz), tmpQuat, tmpScale.set(length, 0.0006, STREET_W));
       this.streets.setMatrixAt(b, tmpMatrix);
       const along = new Vector3(1, 0, 0).applyAxisAngle(UP, first.rotY);
-      streetStart.set(blockId, { x: cx - (along.x * length) / 2, z: cz - (along.z * length) / 2, ax: along.x, az: along.z, y });
+      this.streetRuns.set(blockId, { x: cx - (along.x * length) / 2, z: cz - (along.z * length) / 2, ax: along.x, az: along.z, y, length });
       b += 1;
     }
     this.streets.raycast = () => undefined;
     this.addLayer(this.streets, 'neighborhood');
 
-    // Transformers at delegation hubs.
+    // Distribution transformers at delegation hubs (pole-top tanks).
     const hoods = this.hoodOrder.map((id) => this.hoods.get(id)).filter((hood): hood is HoodInfo => hood !== undefined);
     this.transformers = new InstancedMesh(new CylinderGeometry(1, 1, 1, 8).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.4, metalness: 0.3, emissiveIntensity: 0.4 }), Math.max(1, hoods.length));
     this.transformers.count = hoods.length;
@@ -815,30 +1063,57 @@ export class GridScene {
     this.transformers.computeBoundingSphere();
     this.addLayer(this.transformers, 'neighborhood');
 
-    // Service drops: hub → street start → along the street → house front.
+    // LV street feeders: transformer → street start → along the block, on poles.
+    const feeders: BufferGeometry[] = [];
+    const poleSites: Vector3[] = [];
+    for (const [blockId, members] of blocks) {
+      const run = this.streetRuns.get(blockId);
+      const first = members[0];
+      const hood = first?.node.parentId === null || first === undefined ? undefined : this.hoods.get(first.node.parentId);
+      if (run === undefined || hood === undefined) continue;
+      const worst = members.reduce<NodeState>((acc, house) => (ALERT_STATES.has(house.node.state) && NODE_STATES.indexOf(house.node.state) > NODE_STATES.indexOf(acc) ? house.node.state : acc), 'normal');
+      const h = run.y + POLE_H;
+      const end = new Vector3(run.x + run.ax * run.length, h, run.z + run.az * run.length);
+      const points = [new Vector3(hood.hub[0], run.y + 0.02, hood.hub[1]), new Vector3(run.x, h, run.z), end];
+      const curve = new CurvePath<Vector3>();
+      for (let i = 1; i < points.length; i += 1) {
+        const p0 = points[i - 1];
+        const p1 = points[i];
+        if (p0 === undefined || p1 === undefined) continue;
+        const mid = p0.clone().lerp(p1, 0.5);
+        mid.y -= Math.min(0.0025, p0.distanceTo(p1) * 0.03);
+        curve.add(new QuadraticBezierCurve3(p0, mid, p1));
+      }
+      feeders.push(tagFlow(new TubeGeometry(curve, 40, 0.0007, 4, false), worst, first?.gov ?? -1, curve.getLength()));
+      for (let d = 0; d <= run.length + 1e-6; d += 0.068) poleSites.push(new Vector3(run.x + run.ax * d, run.y, run.z + run.az * d));
+    }
+    this.flowMesh(feeders, 0.04, 'neighborhood');
+    this.poles = new InstancedMesh(new CylinderGeometry(0.0005, 0.0008, 1, 5).translate(0, 0.5, 0), new MeshStandardMaterial({ roughness: 0.7, metalness: 0.2 }), Math.max(1, poleSites.length));
+    this.poles.count = poleSites.length;
+    poleSites.forEach((site, i) => {
+      tmpMatrix.compose(site, tmpQuat.identity(), tmpScale.set(1, POLE_H, 1));
+      this.poles?.setMatrixAt(i, tmpMatrix);
+    });
+    this.poles.raycast = () => undefined;
+    this.addLayer(this.poles, 'neighborhood');
+
+    // Service drops: LV line → house eave. Prosumers export, so their pulses run house → street (emerald).
     const drops: BufferGeometry[] = [];
     for (const house of houses) {
-      const hood = house.node.parentId === null ? undefined : this.hoods.get(house.node.parentId);
-      const street = streetStart.get(house.node.block?.blockId ?? house.node.id);
-      if (hood === undefined || street === undefined) continue;
-      const y = street.y + 0.004;
-      const along = (house.lot[0] - street.x) * street.ax + (house.lot[1] - street.z) * street.az;
-      const curb = new Vector3(street.x + street.ax * along, y, street.z + street.az * along);
-      const points = [new Vector3(hood.hub[0], y + 0.018, hood.hub[1]), new Vector3(street.x, y, street.z), curb, new Vector3(house.lot[0], street.y + house.bodyH * 0.8, house.lot[1])];
-      const curve = new CatmullRomCurve3(points, false, 'centripetal', 0.2);
-      const sampled = curve.getSpacedPoints(24);
-      const positions = new Float32Array((sampled.length - 1) * 6);
-      const uvs = new Float32Array((sampled.length - 1) * 4);
-      const total = curve.getLength();
-      sampled.slice(1).forEach((point, i) => {
-        const prev = sampled[i] ?? point;
-        positions.set([prev.x, prev.y, prev.z, point.x, point.y, point.z], i * 6);
-        uvs.set([i / (sampled.length - 1), 0, (i + 1) / (sampled.length - 1), 0], i * 4);
-      });
-      const geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3)).setAttribute('uv', new BufferAttribute(uvs, 2));
-      drops.push(tagFlow(geometry, house.node.state, house.gov, total));
+      const run = this.streetRuns.get(house.node.block?.blockId ?? house.node.id);
+      if (run === undefined) continue;
+      const along = MathUtils.clamp((house.lot[0] - run.x) * run.ax + (house.lot[1] - run.z) * run.az, 0, run.length);
+      const tap = new Vector3(run.x + run.ax * along, run.y + POLE_H, run.z + run.az * along);
+      const eave = new Vector3(house.lot[0], run.y + house.bodyH * 0.9, house.lot[1]);
+      const sag = tap.clone().lerp(eave, 0.5);
+      sag.y -= 0.0012;
+      const exporting = house.node.isProsumer && !ALERT_STATES.has(house.node.state);
+      const path = exporting ? [eave, sag, tap] : [tap, sag, eave];
+      const { geometry, length } = polylineGeometry(path);
+      const tone: FlowTone = ALERT_STATES.has(house.node.state) ? house.node.state : exporting ? 'prosumer_exporting' : 'normal';
+      drops.push(tagFlow(geometry, tone, house.gov, length));
     }
-    this.flowMesh(drops, 0.05, 'neighborhood', true);
+    this.flowMesh(drops, 0.012, 'neighborhood', true);
 
     this.addBeacons(
       houses
@@ -873,7 +1148,7 @@ export class GridScene {
     this.beaconPins.push({ mesh: pins, base: pinBase, level, size });
     this.beaconRings.push({ mesh: rings, base: ringBase, level, size, material: ringMaterial });
     this.addLayer(pins, level);
-    this.addLayer(rings, level);
+    this.addLayer(rings, level, { managed: false });
     this.animateBeacons(0);
   }
 
@@ -896,11 +1171,42 @@ export class GridScene {
       if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
     };
     const stateColor = (state: NodeState) => new Color(palette.state[state]);
-    const regionStates = [...this.regions.values()].map((region) => region.node.state);
+    const toneColor = (tone: FlowTone) => new Color(tone === 'stressed' ? palette.highLoad : tone === 'normal' ? palette.glow : palette.state[tone]);
+    const regions = [...this.regions.values()];
+    const regionStates = regions.map((region) => region.node.state);
     paint(this.substations, regionStates, () => new Color(palette.glow));
     if (this.substations !== null) (this.substations.material as MeshStandardMaterial).emissive.set(palette.glow);
+    if (this.stationRings !== null) {
+      this.stationRingTones.forEach((tone, i) => this.stationRings?.setColorAt(i, toneColor(tone)));
+      if (this.stationRings.instanceColor !== null) this.stationRings.instanceColor.needsUpdate = true;
+    }
+    if (this.pylons !== null) (this.pylons.material as MeshStandardMaterial).color.set(palette.dimEdge);
+    if (this.poles !== null) (this.poles.material as MeshStandardMaterial).color.set(palette.dimEdge);
+    if (this.yardPads !== null) (this.yardPads.material as MeshStandardMaterial).color.set(palette.street);
+    if (this.yardTanks !== null) {
+      const material = this.yardTanks.material as MeshStandardMaterial;
+      material.color.set(palette.house);
+      material.emissive.set(palette.glow);
+    }
+    // Yard rings and delegation zones: tinted by stress / state, receded outside the focused governorate.
+    const dimmed = (gov: number, color: Color) => (this.focusGov !== -1 && gov !== this.focusGov ? color.lerp(dim, 0.75) : color);
+    if (this.yardRings !== null) {
+      regions.forEach((region, i) => this.yardRings?.setColorAt(i, dimmed(region.gov, toneColor(region.stress))));
+      if (this.yardRings.instanceColor !== null) this.yardRings.instanceColor.needsUpdate = true;
+    }
+    const hoodInfos = this.hoodOrder.map((id) => this.hoods.get(id)).filter((hood): hood is HoodInfo => hood !== undefined);
+    for (const mesh of [this.zonePads, this.zoneRings]) {
+      if (mesh === null) continue;
+      hoodInfos.forEach((hood, i) => {
+        const color = dimmed(hood.gov, toneColor(stressOf(hood.node)));
+        if (!this.passesFilter(hood.node.state)) color.lerp(dim, 0.82);
+        mesh.setColorAt(i, color);
+      });
+      if (mesh.instanceColor !== null) mesh.instanceColor.needsUpdate = true;
+    }
     const hoodStates = this.hoodOrder.map((id) => this.hoods.get(id)?.node.state ?? 'normal');
-    paint(this.hoodDisks, hoodStates, stateColor);
+    paint(this.hoodDisks, hoodStates, (state) => (state === 'normal' ? new Color(palette.glow) : stateColor(state)));
+    if (this.hoodDisks !== null) (this.hoodDisks.material as MeshStandardMaterial).emissive.set(palette.glow);
     paint(this.transformers, hoodStates, () => new Color(palette.glow));
     if (this.transformers !== null) (this.transformers.material as MeshStandardMaterial).emissive.set(palette.glow);
     const houseStates = this.houseOrder.map((id) => this.houses.get(id)?.node.state ?? 'normal');
@@ -978,6 +1284,7 @@ export class GridScene {
       const uniform = material.uniforms.uFocus;
       if (uniform !== undefined) uniform.value = this.focusGov;
     }
+    this.paintInstances();
     this.updateGovGoals();
   }
 
@@ -1002,18 +1309,63 @@ export class GridScene {
     this.refreshLabels();
   }
 
-  /** Re-reads `[data-node]` label elements rendered by React. */
+  /** Re-reads `[data-node]` label elements rendered by React and measures them once. */
   refreshLabels() {
     const layer = this.labelLayer;
     if (layer === null) {
       this.labels = [];
       return;
     }
-    this.labels = Array.from(layer.querySelectorAll<HTMLElement>('[data-node]')).flatMap((el) => {
+    this.labels = Array.from(layer.querySelectorAll<HTMLElement>('[data-node]')).flatMap((el): LabelEntry[] => {
       const nodeId = el.dataset.node ?? '';
       const show = el.dataset.show as MapLevel | undefined;
-      return show === undefined ? [] : [{ el, nodeId, show, gov: this.govOf(nodeId) }];
+      const anchor = el.dataset.anchor === 'station' ? 'station' : 'area';
+      return show === undefined ? [] : [{ el, nodeId, show, anchor, gov: this.govOf(nodeId), w: 0, h: 0, transform: '', opacity: -1, shown: el.style.visibility === 'visible' }];
     });
+    this.measureLabels();
+  }
+
+  /** Label sizes are read here (render / resize), never inside the frame loop. */
+  private measureLabels() {
+    for (const label of this.labels) {
+      label.w = label.el.offsetWidth;
+      label.h = label.el.offsetHeight;
+    }
+  }
+
+  /** Pulses the feeder circuit of a house (transformer → LV street line → service drop) for a few seconds. */
+  pulseCircuit(houseId: NodeId) {
+    this.clearPulse();
+    const house = this.houses.get(houseId);
+    const hood = house?.node.parentId === null || house === undefined ? undefined : this.hoods.get(house.node.parentId);
+    const run = house === undefined ? undefined : this.streetRuns.get(house.node.block?.blockId ?? house.node.id);
+    if (house === undefined || hood === undefined || run === undefined) return;
+    const along = MathUtils.clamp((house.lot[0] - run.x) * run.ax + (house.lot[1] - run.z) * run.az, 0, run.length);
+    const h = run.y + POLE_H + 0.0004;
+    const points = [
+      new Vector3(hood.hub[0], run.y + 0.02, hood.hub[1]),
+      new Vector3(run.x, h, run.z),
+      new Vector3(run.x + run.ax * along, h, run.z + run.az * along),
+      new Vector3(house.lot[0], run.y + house.bodyH * 0.9, house.lot[1]),
+    ];
+    const curve = new CatmullRomCurve3(points, false, 'centripetal', 0.1);
+    const geometry = tagFlow(new TubeGeometry(curve, 64, 0.0022, 6, false), ALERT_STATES.has(house.node.state) ? house.node.state : 'confirmed_fault', -1, curve.getLength());
+    const material = flowMaterial(0.03);
+    this.paintFlow(material);
+    material.transparent = true;
+    const mesh = new Mesh(geometry, material);
+    mesh.raycast = () => undefined;
+    mesh.renderOrder = 4;
+    this.scene.add(mesh);
+    this.pulse = { mesh, until: performance.now() + (this.reducedMotion ? PULSE_MS / 2 : PULSE_MS) };
+  }
+
+  private clearPulse() {
+    if (this.pulse === null) return;
+    this.scene.remove(this.pulse.mesh);
+    this.pulse.mesh.geometry.dispose();
+    this.pulse.mesh.material.dispose();
+    this.pulse = null;
   }
 
   getLevel(): MapLevel {
@@ -1253,6 +1605,7 @@ export class GridScene {
   private readonly onWheel = (event: WheelEvent) => {
     event.preventDefault();
     this.flight = null;
+    this.clearHover();
     const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * this.height : event.deltaY;
     const before = this.logD.goal;
     this.logD.goal = before + delta * 0.0016;
@@ -1306,14 +1659,13 @@ export class GridScene {
   };
 
   private groundPoint(x: number, y: number): Vector3 | null {
-    this.raycaster.setFromCamera(new Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
-    const point = new Vector3();
-    return this.raycaster.ray.intersectPlane(new Plane(UP, -this.ty.x), point);
+    this.raycaster.setFromCamera(tmpNdc.set((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
+    return this.raycaster.ray.intersectPlane(tmpPlane.set(UP, -this.ty.x), tmpLabel);
   }
 
   /* ------------------------------------------------------------- Picking */
   private pick(x: number, y: number): SceneHit | null {
-    this.raycaster.setFromCamera(new Vector2((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
+    this.raycaster.setFromCamera(tmpNdc.set((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
     const targets: Object3D[] = [];
     if (this.level === 'neighborhood') {
       for (const mesh of [this.houseBodies, this.houseRoofs, this.transformers]) if (mesh !== null) targets.push(mesh);
@@ -1344,10 +1696,15 @@ export class GridScene {
     this.callbacks.onHover(null, 0, 0);
   }
 
-  private processHover() {
+  /**
+   * Idle hover picking: throttled to ~25 Hz, skipped entirely while the camera
+   * orbits, pans, zooms or flies, and React is told only when the target changes.
+   */
+  private processHover(now: number, moving: boolean) {
     const pending = this.pendingHover;
-    if (pending === null || this.pointers.size > 0) return;
+    if (pending === null || this.pointers.size > 0 || moving || now - this.lastHoverPick < HOVER_INTERVAL_MS) return;
     this.pendingHover = null;
+    this.lastHoverPick = now;
     const hit = this.pick(pending.x, pending.y);
     if (hit === null) {
       this.clearHover();
@@ -1359,6 +1716,7 @@ export class GridScene {
       this.hoverGov = gov;
       this.updateGovGoals();
     }
+    if (key === this.hoverKey) return;
     this.hoverKey = key;
     this.renderer.domElement.style.cursor = hit.nodeId !== null ? 'pointer' : '';
     if (this.hoverEnabled) this.callbacks.onHover(hit, pending.x, pending.y);
@@ -1373,34 +1731,65 @@ export class GridScene {
   }
 
   /* ------------------------------------------------------------- Frame */
+  /** Beacons: rings expand and fade, pins bob and spin. Reuses scratch objects (no per-frame allocation). */
   private animateBeacons(time: number) {
     const phase = this.reducedMotion ? 0.35 : (time % 1.8) / 1.8;
     for (const group of this.beaconRings) {
       const s = group.size * (2 + phase * 5);
       group.base.forEach((base, i) => {
-        tmpMatrix.copy(base).multiply(new Matrix4().makeScale(s, s, s));
+        tmpMatrix.compose(tmpPos.setFromMatrixPosition(base), tmpQuat.identity(), tmpScale.set(s, s, s));
         group.mesh.setMatrixAt(i, tmpMatrix);
       });
       group.mesh.instanceMatrix.needsUpdate = true;
-      group.material.opacity = 0.7 * (1 - phase) * ((this.layers.find((layer) => layer.object === group.mesh)?.fade ?? 1));
+      group.material.opacity = 0.7 * (1 - phase) * (this.layerByObject.get(group.mesh)?.fade ?? 1);
     }
     const bob = this.reducedMotion ? 0 : Math.sin(time * 3) * 0.25;
+    tmpQuat.setFromAxisAngle(UP, time * 1.2);
     for (const group of this.beaconPins) {
       group.base.forEach((base, i) => {
-        tmpMatrix.copy(base).multiply(new Matrix4().makeTranslation(0, bob * group.size, 0)).multiply(new Matrix4().makeRotationY(time * 1.2)).multiply(new Matrix4().makeScale(group.size, group.size * 1.6, group.size));
+        tmpPos.setFromMatrixPosition(base);
+        tmpPos.y += bob * group.size;
+        tmpMatrix.compose(tmpPos, tmpQuat, tmpScale.set(group.size, group.size * 1.6, group.size));
         group.mesh.setMatrixAt(i, tmpMatrix);
       });
       group.mesh.instanceMatrix.needsUpdate = true;
     }
   }
 
+  /** Continuous level weights from the (damped) camera distance: soft bands around each threshold. */
+  private updateWeights() {
+    const ln = this.logD.x;
+    const street = 1 - smoothstep(Math.log(LEVEL_STREET_BELOW_KM * 0.7), Math.log(LEVEL_STREET_BELOW_KM * 1.45), ln);
+    const country = smoothstep(Math.log(LEVEL_REGION_BELOW_KM * 0.8), Math.log(LEVEL_REGION_BELOW_KM * 1.25), ln);
+    this.weights.street = street;
+    this.weights.country = country;
+    this.weights.region = (1 - street) * (1 - country);
+  }
+
+  private layerWeight(level: Layer['level']): number {
+    const w = this.weights;
+    return level === 'country' ? w.country : level === 'region' ? w.region : level === 'neighborhood' ? w.street : 1 - w.street;
+  }
+
+  /** Governorate under the camera target, recomputed only when the target moved. */
+  private groundGov(x: number, z: number): number {
+    const cache = this.groundCache;
+    if (Math.abs(cache.x - x) > 0.05 || Math.abs(cache.z - z) > 0.05 || Number.isNaN(cache.x)) {
+      const shape = governorateAt(x, z);
+      cache.x = x;
+      cache.z = z;
+      cache.gov = shape === undefined ? -1 : GOVERNORATES.indexOf(shape);
+    }
+    return cache.gov;
+  }
+
   private readonly tick = (now: number) => {
     this.frame = requestAnimationFrame(this.tick);
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const dt = Math.min(0.05, Math.max(0, (now - this.lastTime) / 1000));
     this.lastTime = now;
     if (!this.reducedMotion) this.time += dt;
 
-    // Camera: flight or springs.
+    // Camera: fly-to tween (cancelled by any user input) or exponential damping toward the goals.
     const flight = this.flight;
     if (flight !== null) {
       const t = Math.min(1, (now - flight.start) / flight.duration);
@@ -1414,14 +1803,15 @@ export class GridScene {
       });
       if (t >= 1) this.flight = null;
     } else {
-      for (const spring of [this.tx, this.tz, this.logD]) spring.step(dt, 9);
-      this.az.step(dt, 10);
-      this.polar.step(dt, 10);
+      this.tx.step(dt, DAMP_MOVE);
+      this.tz.step(dt, DAMP_MOVE);
+      this.logD.step(dt, DAMP_MOVE);
+      this.az.step(dt, DAMP_TURN);
+      this.polar.step(dt, DAMP_TURN);
     }
     // Orbit on the plateau the camera looks at; at street level, on the focused governorate
     // (homes sit on it even where a lot is close to a neighbouring, lower governorate).
-    const shape = governorateAt(this.tx.x, this.tz.x);
-    const ground = this.level === 'neighborhood' && this.focusGov !== -1 ? this.focusGov : shape === undefined ? -1 : GOVERNORATES.indexOf(shape);
+    const ground = this.level === 'neighborhood' && this.focusGov !== -1 ? this.focusGov : this.groundGov(this.tx.x, this.tz.x);
     this.ty.goal = ground === -1 ? BASE_HEIGHT : this.topOf(ground);
     this.ty.step(dt, 6);
 
@@ -1432,6 +1822,7 @@ export class GridScene {
       if (!this.flat && flight === null) this.polar.goal = LEVEL_POLAR[level];
       this.updateGovGoals();
       this.updateSelection();
+      // Discrete tier change: the only per-zoom React notification.
       this.callbacks.onLevel(level);
     }
 
@@ -1448,8 +1839,8 @@ export class GridScene {
     this.sun.position.set(this.tx.x - 450, 1000, this.tz.x + 650);
 
     // Settle → report the framed area (user navigation only).
-    const busy = flight !== null || this.pointers.size > 0 || this.tx.busy || this.tz.busy || this.logD.busy;
-    if (!busy && this.userMoved && now - this.lastInput > 220) {
+    const moving = flight !== null || this.pointers.size > 0 || this.tx.busy || this.tz.busy || this.logD.busy || this.az.busy || this.polar.busy;
+    if (!moving && this.userMoved && now - this.lastInput > 220) {
       this.userMoved = false;
       const focus = this.derivedFocus();
       if (focus !== null && focus !== this.lastReport) {
@@ -1458,32 +1849,46 @@ export class GridScene {
       }
     }
 
-    // Layer fades and governorate colours.
-    const k = 1 - Math.exp(-dt * 10);
+    // Level layers cross-fade with continuous weights: opacity only, no material recompiles.
+    this.updateWeights();
+    const k = this.reducedMotion ? 1 : 1 - Math.exp(-dt * 14);
     for (const layer of this.layers) {
-      const on = layer.level === level || (layer.level === 'region+country' && level !== 'neighborhood');
-      layer.fade += ((on ? 1 : 0) - layer.fade) * (this.reducedMotion ? 1 : k);
-      layer.object.visible = layer.fade > 0.02;
-      const material = (layer.object as Partial<Mesh>).material;
-      if (material instanceof ShaderMaterial) {
-        const opacity = material.uniforms.uOpacity;
-        if (opacity !== undefined) opacity.value = layer.fade;
-      } else if (layer.object === this.hoodDisks && material instanceof MeshStandardMaterial) {
-        material.opacity = 0.92 * layer.fade;
-      }
+      layer.fade += (this.layerWeight(layer.level) - layer.fade) * k;
+      if (layer.fade < 0.004) layer.fade = 0;
+      layer.object.visible = layer.fade > 0.012;
+      if (!layer.managed || !layer.object.visible) continue;
+      layer.materials.forEach((material, i) => {
+        const opacity = (layer.base[i] ?? 1) * layer.fade;
+        if (material instanceof ShaderMaterial) {
+          const uniform = material.uniforms.uOpacity;
+          if (uniform !== undefined) uniform.value = opacity;
+        } else {
+          material.opacity = opacity;
+        }
+      });
     }
     for (const material of this.flowMaterials) {
       const uniform = material.uniforms.uTime;
       if (uniform !== undefined) uniform.value = this.time * 0.6;
     }
+    if (this.pulse !== null) {
+      const left = this.pulse.until - now;
+      if (left <= 0) this.clearPulse();
+      else {
+        const uniforms = this.pulse.mesh.material.uniforms;
+        if (uniforms.uTime !== undefined) uniforms.uTime.value = this.time * 0.6;
+        if (uniforms.uOpacity !== undefined) uniforms.uOpacity.value = Math.min(1, left / 1000) * this.weights.street;
+      }
+    }
+    const kc = 1 - Math.exp(-dt * 10);
     this.govMeshes.forEach((mesh, i) => {
       const goal = this.govColor[i];
       const lift = this.govLift[i];
       if (goal === undefined || lift === undefined) return;
-      mesh.material[0]?.color.lerp(goal.top, k);
-      mesh.material[1]?.color.lerp(goal.side, k);
+      mesh.material[0]?.color.lerp(goal.top, kc);
+      mesh.material[1]?.color.lerp(goal.side, kc);
       for (const line of this.govBorders[i] ?? []) {
-        line.material.color.lerp(goal.edge, k);
+        line.material.color.lerp(goal.edge, kc);
         line.material.opacity = i === this.focusGov && level !== 'country' ? 1 : 0.85;
       }
       lift.goal = i === this.hoverGov && level === 'country' ? 4 : 0;
@@ -1491,51 +1896,96 @@ export class GridScene {
       mesh.position.y = lift.x;
     });
     this.animateBeacons(this.time);
-    this.processHover();
+    this.processHover(now, moving);
     this.renderer.render(this.scene, this.camera);
     this.placeLabels();
   };
 
-  /** Projects labels each frame; overlapping labels are hidden, alerting areas first. */
+  /**
+   * Projects HUD labels with direct DOM writes (transform/opacity only, sizes cached).
+   * Labels fade with their level weight. Colliding governorate, delegation and
+   * substation pills are nudged to a free vertical slot (Grand Tunis, clustered
+   * delegations); governorate names are never dropped. Alerting areas win slots first.
+   */
   private placeLabels() {
     if (this.labels.length === 0) return;
-    const vector = new Vector3();
-    const placed: { x: number; y: number; w: number; h: number; label: LabelEntry }[] = [];
+    const placed = this.placed;
+    placed.length = 0;
     for (const label of this.labels) {
-      const position = this.labelPosition(label.nodeId);
-      const levelOk = label.show === this.level && (this.level !== 'region' || label.gov === this.focusGov);
-      if (position === null || !levelOk) {
-        if (label.el.style.visibility !== 'hidden') label.el.style.visibility = 'hidden';
+      const weight = label.show === 'country' ? this.weights.country : label.show === 'region' ? this.weights.region : this.weights.street;
+      const gated = label.show !== 'region' || label.gov === this.focusGov;
+      if (weight < 0.05 || !gated || !this.labelPosition(label)) {
+        this.hideLabel(label);
         continue;
       }
-      vector.copy(position).project(this.camera);
-      if (vector.z >= 1 || Math.abs(vector.x) > 1.05 || Math.abs(vector.y) > 1.05) {
-        label.el.style.visibility = 'hidden';
+      tmpLabel.project(this.camera);
+      if (tmpLabel.z >= 1 || Math.abs(tmpLabel.x) > 1.05 || Math.abs(tmpLabel.y) > 1.05) {
+        this.hideLabel(label);
         continue;
       }
-      placed.push({ x: ((vector.x + 1) / 2) * this.width, y: ((1 - vector.y) / 2) * this.height, w: label.el.offsetWidth, h: label.el.offsetHeight, label });
+      const state = this.snapshot?.nodes[label.nodeId]?.state;
+      placed.push({ x: ((tmpLabel.x + 1) / 2) * this.width, y: ((1 - tmpLabel.y) / 2) * this.height, label, alert: state !== undefined && ALERT_STATES.has(state) });
     }
-    const priority = (nodeId: NodeId) => {
-      const state = this.snapshot?.nodes[nodeId]?.state;
-      return state !== undefined && ALERT_STATES.has(state) ? 0 : 1;
-    };
-    placed.sort((p, q) => priority(p.label.nodeId) - priority(q.label.nodeId));
-    const shown: { l: number; t: number; r: number; b: number }[] = [];
+    placed.sort((p, q) => Number(q.label.show === 'country') - Number(p.label.show === 'country') || Number(q.alert) - Number(p.alert));
+    const shown = this.shownBoxes;
+    shown.length = 0;
+    const overlaps = (l: number, t: number, r: number, b: number) => shown.some((o) => l < o.r && r > o.l && t < o.b && b > o.t);
     for (const item of placed) {
-      const box = { l: item.x - item.w / 2 - 2, t: item.y - item.h - 2, r: item.x + item.w / 2 + 2, b: item.y + 2 };
-      const overlaps = shown.some((other) => box.l < other.r && box.r > other.l && box.t < other.b && box.b > other.t);
-      item.label.el.style.visibility = overlaps ? 'hidden' : 'visible';
-      if (overlaps) continue;
-      shown.push(box);
-      item.label.el.style.transform = `translate3d(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      const { label } = item;
+      const step = label.h + 3;
+      const offsets = label.show === 'neighborhood' ? [0] : [0, -step, step, -2 * step, 2 * step, -3 * step, 3 * step];
+      let dy: number | null = null;
+      for (const offset of offsets) {
+        const y = item.y + offset;
+        if (!overlaps(item.x - label.w / 2 - 2, y - label.h - 2, item.x + label.w / 2 + 2, y + 2)) {
+          dy = offset;
+          break;
+        }
+      }
+      if (dy === null && label.show === 'country') dy = 0;
+      if (dy === null) {
+        this.hideLabel(label);
+        continue;
+      }
+      const y = item.y + dy;
+      shown.push({ l: item.x - label.w / 2 - 2, t: y - label.h - 2, r: item.x + label.w / 2 + 2, b: y + 2 });
+      const transform = `translate3d(${item.x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      if (transform !== label.transform) {
+        label.transform = transform;
+        label.el.style.transform = transform;
+      }
+      const weight = label.show === 'country' ? this.weights.country : label.show === 'region' ? this.weights.region : this.weights.street;
+      const opacity = Math.round(MathUtils.clamp((weight - 0.05) / 0.6, 0, 1) * 20) / 20;
+      if (opacity !== label.opacity) {
+        label.opacity = opacity;
+        label.el.style.opacity = String(opacity);
+      }
+      if (!label.shown) {
+        label.shown = true;
+        label.el.style.visibility = 'visible';
+      }
     }
   }
 
-  private labelPosition(nodeId: NodeId): Vector3 | null {
-    const region = this.regions.get(nodeId);
-    if (region !== undefined) return new Vector3(region.center[0], this.topOf(region.gov) + (this.govMeshes[region.gov]?.position.y ?? 0) + 1, region.center[1]);
-    const hood = this.hoods.get(nodeId);
-    if (hood !== undefined) return new Vector3(hood.hub[0], this.topOf(hood.gov) + 2.2, hood.hub[1]);
-    return null;
+  private hideLabel(label: LabelEntry) {
+    if (!label.shown) return;
+    label.shown = false;
+    label.el.style.visibility = 'hidden';
+  }
+
+  /** Writes the label's world anchor into `tmpLabel`; false when it has none. */
+  private labelPosition(label: LabelEntry): boolean {
+    const region = this.regions.get(label.nodeId);
+    if (region !== undefined) {
+      if (label.anchor === 'station') tmpLabel.set(region.station[0], this.topOf(region.gov) + 1.9 * this.hwScale(region.gov), region.station[1]);
+      else tmpLabel.set(region.center[0], this.topOf(region.gov) + (this.govMeshes[region.gov]?.position.y ?? 0) + 1, region.center[1]);
+      return true;
+    }
+    const hood = this.hoods.get(label.nodeId);
+    if (hood !== undefined) {
+      tmpLabel.set(hood.hub[0], this.topOf(hood.gov) + 1.6 * this.hwScale(hood.gov), hood.hub[1]);
+      return true;
+    }
+    return false;
   }
 }

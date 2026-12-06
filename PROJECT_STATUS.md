@@ -246,7 +246,17 @@ Approved plan: Phase 1 Global + Login, Phase 2 Client portal, Phase 3 Supervisor
 - **Baseline:** 26 incidents across 20 governorates at every status, 3 client requests for `house_03` (REQ-1002, 1004, 1007) and 28 audit entries. `STORE_SCHEMA_VERSION` is 3, so the new baseline loads (theme and language are kept).
 - **Not changed:** the MapLibre map still only draws Ariana, Tunis and Sousse hubs. Stage 2 wires the rest from `node.geo`. There are no new UI strings, so EN/FR parity is unchanged.
 
+### Upgrade Stage 2 — Isolated 3D sculptural Tunisia map (done, awaiting review)
+
+- **Engine:** `maplibre-gl` and the OpenFreeMap basemap are removed. `three` 0.171 renders a Tunisia-only relief (`map/gridScene.ts`) loaded through a dynamic import into its own `three` chunk (~514 kB, 131 kB gzip; `gridScene` chunk ~96 kB with the geometry).
+- **Geometry:** `scripts/simplify-geo.mjs` builds `src/data/tunisiaSimplified.json` (Douglas–Peucker, 5.1k → 3.5k vertices, islets dropped). World space is a local km plane (`mapGeo.ts`).
+- **Scene:** 24 extruded governorates (height ∝ √ feeder load) on a plinth with a soft ground shadow; instanced substations, delegation hubs, 560 houses, gabled roofs, 169 angled PV panels, 94 high-load bands, transformers, street strips and incident beacons; flow-shader tubes for national arcs and feeders and flowing service drops. All colours come from `--st-*`/`--map-*` tokens (new: `--map-plinth`, `--map-highload`, `--map-street`, `--map-shadow`).
+- **Interaction:** critically damped orbit camera bounded to Tunisia, semantic zoom National → Governorate → Street in both directions with breadcrumb sync on settle, glide flights for breadcrumb/search/deep links, raycast picking, clamped rich hover cards, legend state filter. DPR capped at 2, the loop pauses when the tab is hidden, and everything is disposed on unmount.
+- **Layout:** full-bleed canvas (the shell drops its padding on `#/grid`), only glass HUD on top. The List view keeps the old page layout.
+- **Keys (EN/FR):** `map.loading`, `map.legendToggle`, `map.filter(Hint|Clear)`, `map.key(Solar|HighLoad|Beacon)`, `map.sourceBadge`, `grid.(loadClass|pvInstalled|feeder|substation|streetBlock|blockSide|streetSide.0|streetSide.1|activeIncident|clickForDetails|capacityUse|profile)`, `loadClass.*`, `profile.*`; updated `map.noteCountry`, `map.help`, `map.helpMobile`; removed `map.offline`, `grid.nodeAriaHouse`.
+- Checks: national, governorate (Sfax) and street (Ennasr) levels, house hover and click → HouseDrawer, wheel zoom-out back to national with breadcrumb sync, legend filter, light/dark switch and 375px layout in the dev preview. `npm run typecheck` 0 errors; `npm run build` passes.
+
 ### Next steps
 
-- Stage 2: replace MapLibre with the Three.js map driven by `node.geo` / `node.block`.
+- Visual review of Stage 2 on a real 60 Hz display (the preview pane throttles frames).
 

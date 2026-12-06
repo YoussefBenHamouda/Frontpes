@@ -57,6 +57,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
   const pushToast = useToastStore(selectPushToast);
   const reset = useMutation((service, actor: DemoUser['id']) => service.resetDemoData(actor));
   const nav = NAV_BY_ROLE[user.role];
+  const fullBleed = section === 'grid';
 
   const doReset = async () => {
     await reset.run(user.id);
@@ -139,7 +140,15 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
         </div>
       )}
 
-      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-4 pb-28 pt-5 outline-none sm:px-6 md:pb-12 md:pt-7">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={cn(
+          'w-full flex-1 outline-none',
+          // The Grid Map page is full-bleed: its 3D canvas fills the viewport edge to edge.
+          fullBleed ? 'relative flex flex-col pb-[4.25rem] md:pb-0' : 'mx-auto max-w-7xl px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-7',
+        )}
+      >
         {children}
       </main>
 

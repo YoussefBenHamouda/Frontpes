@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { List, Network } from 'lucide-react';
+import { List } from 'lucide-react';
 import type { AreaNode, BreadcrumbItem, GridNode, GridSnapshot, NodeId, NodeSearchResult } from '@/types';
 import type { PageProps } from '@/App';
 import { useDataQuery } from '@/hooks/useDataQuery';
@@ -84,55 +84,68 @@ export function GridPage({ navigate, focusParam }: PageProps & { readonly focusP
     />
   );
 
+  const drawer = (snap: GridSnapshot) => (
+    <HouseDrawer
+      snapshot={snap}
+      houseId={houseId}
+      onClose={() => setHouseId(null)}
+      onOpenIncident={(incidentId) => navigate('incidents', incidentId)}
+    />
+  );
+
+  // Map: full-bleed 3D canvas with only glass HUD on top (the shell drops its padding for this page).
+  if (view === 'map') {
+    return (
+      <div className="relative min-h-[30rem] flex-1">
+        <h1 className="sr-only">{t('grid.title')}</h1>
+        <QueryBoundary query={snapshotQuery} loadingLines={10}>
+          {(snap) =>
+            focus === undefined ? null : (
+              <>
+                <div className="absolute inset-0">
+                  <TunisiaGridMap
+                    snapshot={snap}
+                    focus={focus}
+                    path={pathTo(snap, focus.id)}
+                    selectedHouseId={houseId}
+                    onFocus={setFocusId}
+                    onOpenHouse={setHouseId}
+                    viewSwitch={viewSwitch}
+                    search={<GridSearch onSelect={onSearch} />}
+                    hoverEnabled={!isMobile}
+                    help={isMobile ? t('map.helpMobile') : t('map.help')}
+                  />
+                </div>
+                {drawer(snap)}
+              </>
+            )
+          }
+        </QueryBoundary>
+      </div>
+    );
+  }
+
   return (
-    <div>
-      <PageHeader
-        title={t('grid.title')}
-        description={t('grid.description')}
-        actions={<GridSearch onSelect={onSearch} />}
-      />
+    <div className="mx-auto w-full max-w-7xl px-4 pb-28 pt-5 sm:px-6 md:pb-12 md:pt-7">
+      <PageHeader title={t('grid.title')} description={t('grid.description')} actions={<GridSearch onSelect={onSearch} />} />
       <QueryBoundary query={snapshotQuery} loadingLines={10}>
         {(snap) =>
           focus === undefined ? null : (
             <div className="space-y-4">
               <GridStatsBar aggregate={aggregate.data} name={focus.level === 'country' ? t('grid.countryName') : focus.name} />
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-                {view === 'map' ? (
-                  <section className="card min-w-0 overflow-hidden">
-                    <TunisiaGridMap
-                      snapshot={snap}
-                      focus={focus}
-                      path={pathTo(snap, focus.id)}
-                      selectedHouseId={houseId}
-                      onFocus={setFocusId}
-                      onOpenHouse={setHouseId}
-                      viewSwitch={viewSwitch}
-                      hoverEnabled={!isMobile}
-                    />
-                    <p className="flex items-center gap-1.5 px-4 py-2.5 text-xs text-ink-subtle">
-                      <Network aria-hidden="true" className="size-3.5" />
-                      {isMobile ? t('map.helpMobile') : t('map.help')}
-                    </p>
-                  </section>
-                ) : (
-                  <Card bodyClassName="p-2 sm:p-3" title={<GridBreadcrumbs path={pathTo(snap, focus.id)} onSelect={setFocusId} />} actions={viewSwitch}>
-                    <GridListView focus={focus} snapshot={snap} onDrill={setFocusId} onOpenHouse={setHouseId} />
-                    <p className="flex items-center gap-1.5 px-2 pb-1 pt-2 text-xs text-ink-subtle">
-                      <List aria-hidden="true" className="size-3.5" />
-                      {t('grid.helpList')}
-                    </p>
-                  </Card>
-                )}
+                <Card bodyClassName="p-2 sm:p-3" title={<GridBreadcrumbs path={pathTo(snap, focus.id)} onSelect={setFocusId} />} actions={viewSwitch}>
+                  <GridListView focus={focus} snapshot={snap} onDrill={setFocusId} onOpenHouse={setHouseId} />
+                  <p className="flex items-center gap-1.5 px-2 pb-1 pt-2 text-xs text-ink-subtle">
+                    <List aria-hidden="true" className="size-3.5" />
+                    {t('grid.helpList')}
+                  </p>
+                </Card>
                 <Card>
                   <GridLegend counts={focus.stateCounts} />
                 </Card>
               </div>
-              <HouseDrawer
-                snapshot={snap}
-                houseId={houseId}
-                onClose={() => setHouseId(null)}
-                onOpenIncident={(incidentId) => navigate('incidents', incidentId)}
-              />
+              {drawer(snap)}
             </div>
           )
         }

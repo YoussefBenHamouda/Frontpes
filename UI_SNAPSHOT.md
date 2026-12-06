@@ -260,40 +260,49 @@ grid lg:[11.5rem | 1fr], gap-8
 ## 7. Shift Supervisor (visual harmonization only; layout unchanged)
 Role: Shift Supervisor (Amine Ben Salem) · Nav: Grid Map · Capacity · Incidents · Test & Simulation
 
-### 7.1 Grid Map — `src/features/supervisor/grid/GridPage.tsx` + `src/features/supervisor/map/TunisiaGridMap.tsx` (+ mapGeo, mapTheme, GridPanels, HouseDrawer, NodeHoverCard, GridSearch)
+### 7.1 Grid Map — `src/features/supervisor/grid/GridPage.tsx` + `src/features/supervisor/map/TunisiaGridMap.tsx` (+ gridScene [lazy Three.js chunk], mapGeo, mapMeta, mapTheme, GridPanels, HouseDrawer, NodeHoverCard, GridSearch)
 Route: `#/grid/{nodeId?}`
+MAP view — full-bleed: the shell drops its max-width and padding for this route; the canvas fills the whole area under the top bar, edge to edge, no card or frame. Visually hidden H1 "Grid map".
 ```
-┌ PageHeader: H1 "Grid map" + description                         [🔍 search, combobox] ┐
-├ GridStatsBar card: homes · load now (kW · %) · solar now · exporting · open incidents     ┤
-├ grid lg:[1fr | 17rem], gap-4 ────────────────────────────────────────────────────────────┤
-│ card p-0, edge-to-edge WebGL map (MapLibre), h clamp(26rem, 68vh, 44rem) │ "Node states"│
-│ ┌ glass HUD tl: breadcrumb Tunisia › Ariana › Ennasr ┐  ┌ glass tr: [Map|List] ┐ │ legend  │
-│ │                                                    │  │ glass column: + − ▢/3D ⌂│ │ (6 rows)│
-│ │  tilted 3D map, pitch 48–60, sky + fog, OpenFreeMap basemap (positron / dark)   │         │
-│ │  (offline → our governorate outlines on the theme background)                    │         │
-│ │  NATIONAL (zoom < 8.5): 24 real governorates (geoBoundaries) extruded;           │         │
-│ │    Ariana/Tunis/Sousse tall in state colour + glow outline + hover lift,        │         │
-│ │    glass pills (state icon · name · state) offset towards the sea; other 21     │         │
-│ │    low and muted, name label only, hover tooltip "Not monitored", no numbers;   │         │
-│ │    animated energy corridors between the 3 substations, pulsing beacons on      │         │
-│ │    alerting substations                                                          │         │
-│ │  GOVERNORATE (8.5–13.5): extrusions fade flat; neighbourhood hubs (state circles,│         │
-│ │    halo, glass pill above), substation ring, animated luminous feeders           │         │
-│ │  STREET (≥ 13.5): extruded homes (8 per hub, two rows), rooftop solar slabs on   │         │
-│ │    prosumers, dashed animated service drops, pulsing beacons on alert homes,     │         │
-│ │    state-icon pin above every home (button → HouseDrawer); selected home glows   │         │
-│ └ glass HUD bl: National — Governorate — Street (active in primary) + honesty note ┘  attribution chip br │
-│ help line under the map (wheel/pinch, click to go closer, Esc goes up)              │         │
-│ LIST view: card with breadcrumb title + [Map|List]; GridListView table               │         │
-└──────────────────────────────────────────────────────────────────────────────────────┴─────────┘
+┌ top bar (app shell) ──────────────────────────────────────────────────────────────────────┐
+├───────────────────────────────────────────────────────────────────────────────────────────┤
+│ ┌ glass tl ─────────────────────────┐          ┌ glass: 🔍 search ┐┌ [Map|List] ┐ [≡ legend]│
+│ │ Tunisia › Sfax › El Ain           │          └──────────────────┘└────────────┘   ▼       │
+│ │ National — Governorate — Street   │                         ┌ glass legend panel 18rem ┐│
+│ └───────────────────────────────────┘                         │ focus name · homes · kW  ││
+│                                                               │ NODE STATES (hint)       ││
+│        studio backdrop: radial gradient --map-horizon/--map-sky/--map-sea               ││
+│        Tunisia only, floating relief on a darker plinth rim + soft ground shadow         ││
+│        (no basemap, no tiles, no neighbouring countries)        │ 6 toggle rows: icon ·    ││
+│                                                               │ state · count (filter)   ││
+│   NATIONAL: 24 governorates extruded (height ∝ √ feeder load), state-tinted tops,       ││
+│     crisp border lines, hover lift + glow; substations (hex pillars); flowing curved     ││
+│     arcs between each substation and its 2 nearest; pulsing beacons on alerting ones;   ││
+│     glass name pills (state dot) with collision culling (alerts win)                    ││
+│   GOVERNORATE: camera dives in; neighbours recede to --map-dim; delegation hubs (state  ││
+│     discs), flowing feeders from the regional substation, delegation pills (state icon) ││
+│   STREET: street strips per block; homes face the street on both sides (gabled roof in  ││
+│     state colour); angled PV panels on prosumers; taller body + --map-highload band on  ││
+│     high-load contracts; pulsing beacon above incident/alert homes; transformer at hub; ││
+│     flowing service drops hub → street → home; selected home ringed in --map-glow       ││
+│                                                                              ┌ glass ┐ │
+│                                                                              │ + − ▢ ⌂│ │
+│ ┌ glass bl: honesty note (level-specific) · ☀ solar note (street) · help (lg+) ┐ └──────┘ │
+│ └──────────────────────────────────────────────────────────────────────────────┘ geoBoundaries · Demo data │
+└───────────────────────────────────────────────────────────────────────────────────────────┘
+LIST view (normal page padding): PageHeader (H1 + description + search) · GridStatsBar ·
+  grid lg:[1fr | 17rem]: card with breadcrumb title + [Map|List] + GridListView │ legend card
 HouseDrawer: right slide-over (Drawer): state badge, meter ID, last reading time, active power, voltage, export now,
   today's energy, imported reading, honesty note; linked incident → [Open incident] (primary, full width)
 ```
-- Semantic zoom runs both ways: wheel/pinch or clicks (pills, hubs, homes) move between levels, and the breadcrumb follows the camera. Breadcrumb, search and the ⌂ button fly the camera.
-- NodeHoverCard follows the pointer on governorates, hubs and homes (desktop). Dim governorates show a small "Not monitored" tooltip.
-- Honesty: neighbourhood positions are approximate; substations, feeders and home lots are an illustrative layout (stated in the HUD). Governorate geometry © OpenStreetMap contributors · geoBoundaries.
-- Colours: read at runtime from `--st-*` and `--map-*` tokens (mapTheme.ts). The theme switch reloads the basemap. Reduced motion: no flowing lines or pulses, camera jumps.
-- Phones: country framed left of centre; pills drop the state text and keep their 32px look but get a 44px hit area (`::before`, 6px above and below); controls 44px; the attribution sits above the level HUD.
+- Semantic zoom runs both ways: wheel/pinch (zoom about the cursor), drag to pan, right/Shift-drag or two-finger twist to rotate and tilt, clicks on governorates, pills, hubs and homes. When the camera settles, the breadcrumb follows it. Breadcrumb, search (24 governorates, 70 delegations, 560 homes), deep links and ⌂ glide the camera (zoom-out-and-in arc). Esc goes up a level; arrow keys and +/− work when the map has focus.
+- Camera: critically damped springs, bounded to Tunisia (target clamp, max zoom-out ≈ 1.2× the national framing, drawn back to the centre when far out).
+- NodeHoverCard (desktop, pointer-events none, w-72 glass): flips and clamps inside the viewport. Governorate: homes, load, feeder utilisation, solar now, energy profile, substation, state chips. Delegation: same with feeder ID. Home: contract class, power, voltage, export, installed PV, feeder, street block + side (illustrative), incident ID.
+- Legend panel toggles a state filter: non-matching homes, hubs and governorates recede to the dim tone; "Show all states" clears it. Key rows explain the PV, high-load and beacon marks.
+- Honesty: hubs and substations are approximate; feeders, street blocks and lots are illustrative (HUD note). Badge "geoBoundaries · Demo data".
+- Colours: read at runtime from `--st-*` and `--map-*` tokens (incl. `--map-plinth`, `--map-highload`, `--map-street`, `--map-shadow`); the theme switch repaints instantly. Reduced motion: no flowing lines, static beacons, camera jumps.
+- Phones: HUD row wraps (search and view switch on the second line), legend panel full width minus margins, controls and labels with 44px hit areas, note above the bottom nav; help text only from lg.
+- No WebGL → InlineAlert with the view switch (List keeps working).
 - The search popover is a `card` listbox (`max-h-80`).
 
 ### 7.2 Capacity — `src/features/supervisor/CapacityPage.tsx`

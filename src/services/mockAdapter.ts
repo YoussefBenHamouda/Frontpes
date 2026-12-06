@@ -112,7 +112,7 @@ import {
   isKnownNode,
   type HouseDef,
 } from './mock/topology';
-import { getDelegationDetailData, getGovernorateDetailData, getNationalOverviewData, getRegionDetailData, getSectorStreetViewData } from './mock/tiers';
+import { getDelegationDetailData, getGovernorateDetailData, getNationalOverviewData, getRegionDetailData, getSectorStreetViewData, locateMeterPointData } from './mock/tiers';
 
 /* ========================================================================= */
 /* Helpers                                                                   */
@@ -1074,6 +1074,13 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
       const view = getSectorStreetViewData(sectorId);
       if (view === null) throw new DataServiceError('not_found', `Unknown sector ${sectorId}`);
       return view;
+    },
+
+    async locateMeterPoint(houseId) {
+      const house = requireHouse(houseId);
+      const location = locateMeterPointData(house.id, house.neighborhoodId);
+      if (location === null) throw new DataServiceError('not_found', `No street view for ${houseId}`);
+      return location;
     },
 
     async getRegionalStatus(regionId) {

@@ -168,6 +168,33 @@
   --map-highload: #B5651D;
   --map-street: #D0CABF;
   --map-shadow: rgb(27 38 59 / 0.22);
+  /* Level 1: subtle tonal accents of the 7 STEG dispatch regions (mixed into --map-land). */
+  --map-region-1: #C9B89A;
+  --map-region-2: #A9BDB0;
+  --map-region-3: #B7C2CF;
+  --map-region-4: #CDB2A6;
+  --map-region-5: #BDB6CC;
+  --map-region-6: #D3BC8E;
+  --map-region-7: #B4C6C4;
+  /* Level 5 street diorama. */
+  --map-asphalt: #8F8A82;
+  --map-sidewalk: #E4DFD5;
+  --map-curb: #C4BDB0;
+  --map-marking: #FFFFFF;
+  --map-ground-urban: #D8D2C6;
+  --map-ground-garden: #C3D0AE;
+  --map-ground-field: #D2C49C;
+  --map-ground-sand: #E5CFA4;
+  --map-wall-urban: #EAE5DB;
+  --map-wall-white: #FCFBF8;
+  --map-wall-earth: #D9C7A7;
+  --map-wall-ochre: #D5AC73;
+  --map-wall-legacy: #A6A198;
+  --map-wall-off: #CEC6B6;
+  --map-accent-blue: #2F6FA8;
+  --map-roof-slate: #6F7782;
+  --map-tree: #6E8B4E;
+  --map-palm: #7C8F3C;
 
   /* Login stage (isometric centerpiece). */
   --stage-bg-from: #F4EFF2;
@@ -334,6 +361,31 @@
   --map-highload: #E59A4F;
   --map-street: #2A2F37;
   --map-shadow: rgb(0 0 0 / 0.55);
+  --map-region-1: #3A3326;
+  --map-region-2: #26352D;
+  --map-region-3: #283140;
+  --map-region-4: #3A2B27;
+  --map-region-5: #2F2C3B;
+  --map-region-6: #34331F;
+  --map-region-7: #233534;
+  --map-asphalt: #1E2125;
+  --map-sidewalk: #3A3E45;
+  --map-curb: #4A4F57;
+  --map-marking: #C9CCD1;
+  --map-ground-urban: #262A30;
+  --map-ground-garden: #24302A;
+  --map-ground-field: #2E2C22;
+  --map-ground-sand: #3A3224;
+  --map-wall-urban: #A9ABAF;
+  --map-wall-white: #D9DBDE;
+  --map-wall-earth: #8E826C;
+  --map-wall-ochre: #9C7B4E;
+  --map-wall-legacy: #5B5F66;
+  --map-wall-off: #35342F;
+  --map-accent-blue: #4D86C2;
+  --map-roof-slate: #4A515B;
+  --map-tree: #3F5A35;
+  --map-palm: #4F6130;
 
   --stage-bg-from: #0A0F15;
   --stage-bg-to: #0E1A27;
@@ -1515,7 +1567,11 @@
   @media (max-width: 47.99rem) { .map-filter { min-height: 2.75rem; } }
   .map-key { display: inline-block; width: 0.875rem; height: 0.625rem; border-radius: 0.1875rem; flex: none; }
   .map-key-solar { background: var(--map-solar); transform: skewX(-18deg); }
-  .map-key-highload { background: var(--map-highload); height: 0.375rem; }
+  .map-key-regions { background: linear-gradient(90deg, var(--map-region-1) 0 20%, var(--map-region-3) 20% 40%, var(--map-region-5) 40% 60%, var(--map-region-6) 60% 80%, var(--map-region-7) 80%); }
+  .map-key-border { width: 0.625rem; height: 0.625rem; border-radius: 999px; border: 2px solid var(--map-glow); background: transparent; }
+  .map-key-yard { background: var(--map-sidewalk); border: 2px solid var(--map-glow); }
+  .map-key-kiosk { width: 0.625rem; background: var(--map-wall-white); border: 1.5px solid var(--map-glow); border-top-width: 3px; }
+  .map-key-meter { width: 0.5rem; height: 0.625rem; background: var(--map-conn-ami); box-shadow: 0 0 0.375rem var(--map-conn-ami); }
   .map-key-beacon { width: 0.625rem; height: 0.625rem; border-radius: 999px; border: 2px solid var(--st-fault-fill); }
   .map-key-hv { height: 0.1875rem; background: var(--map-glow); box-shadow: 0 0 0.375rem var(--map-glow); }
   .map-key-mv { height: 0.1875rem; background: linear-gradient(90deg, var(--map-glow), var(--map-highload), var(--st-fault-fill)); }
@@ -1562,7 +1618,10 @@
   .map-conn-dot[data-conn='legacy_electrified'] { background: var(--map-conn-legacy); border-color: var(--map-conn-legacy); }
   .map-conn-dot[data-conn='unconnected'] { background: transparent; border-color: var(--ink-subtle); border-style: dashed; }
   .map-label:hover { border-color: var(--primary); box-shadow: 0 8px 20px -10px var(--shadow-tint-3); }
-  .map-label-hood { font-size: 0.75rem; border-color: var(--tone-stroke); }
+  .map-label-gov { border-color: var(--tone-stroke); }
+  .map-label-alert { width: 0.4375rem; height: 0.4375rem; box-shadow: 0 0 0 0.1875rem var(--tone-soft, transparent); }
+  @media (prefers-reduced-motion: no-preference) { .map-label-alert { animation: map-alert-pulse 1.6s var(--ease-fluid) infinite; } }
+  @keyframes map-alert-pulse { 50% { opacity: 0.45; } }
   .map-label-load { margin-left: 0.125rem; padding-left: 0.375rem; border-left: 1px solid var(--line); font-weight: 500; color: var(--ink-muted); }
   .map-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 1rem; padding: 0.25rem 0.5rem 0.5rem; border-top: 1px solid var(--line-subtle); margin-top: 0.125rem; }
   .map-stats dt { font-size: 0.6875rem; color: var(--ink-subtle); }

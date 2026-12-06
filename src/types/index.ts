@@ -1006,6 +1006,8 @@ export interface DispatchRegionSummary {
   /** Snapshot region ids (`rg_*`) of the member governorates. */
   readonly governorateIds: readonly NodeId[];
   readonly counts: TierCounts;
+  /** Simulated aggregate load of the region's street views (MW). */
+  readonly loadMw: number;
 }
 
 export interface TransmissionLink {
@@ -1047,6 +1049,8 @@ export interface GovernorateTierSummary {
   readonly dispatchRegionId: DispatchRegionId;
   readonly counts: TierCounts;
   readonly posteSource: PosteSource;
+  /** Simulated aggregate load of the governorate's street views (MW). */
+  readonly loadMw: number;
 }
 
 export interface RegionDetail {
@@ -1106,7 +1110,7 @@ export interface DelegationDetail {
 
 export interface StreetSegment {
   readonly id: string;
-  /** Local metres east / north of the sector's transformer. */
+  /** Local metres east / north of the street patch centre. */
   readonly fromM: readonly [number, number];
   readonly toM: readonly [number, number];
   readonly widthM: number;
@@ -1141,8 +1145,24 @@ export interface StreetBuilding {
 export interface SectorStreetView {
   readonly sector: SectorSummary;
   readonly archetype: GovernorateArchetype;
+  /** Local metres east / north of the MT/BT post at the sector entry (the patch origin is the layout centre). */
+  readonly posteM: readonly [number, number];
   readonly streets: readonly StreetSegment[];
   readonly lots: readonly StreetLot[];
   readonly buildings: readonly StreetBuilding[];
+  readonly provenance: SimulatedOnly;
+}
+
+/**
+ * Where a monitored home (snapshot `house_*`) sits on the five-level ladder: the illustrative
+ * street-view building that stands in for its meter point. Used by incident deep links.
+ */
+export interface MeterPointLocation {
+  readonly houseId: NodeId;
+  readonly dispatchRegionId: DispatchRegionId;
+  readonly governorateId: NodeId;
+  readonly delegationId: NodeId;
+  readonly sectorId: NodeId;
+  readonly buildingId: NodeId;
   readonly provenance: SimulatedOnly;
 }

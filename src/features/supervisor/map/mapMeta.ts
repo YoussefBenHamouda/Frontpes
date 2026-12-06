@@ -4,20 +4,6 @@
  */
 import type { TranslationKey } from '@/i18n/useT';
 
-/** Semantic zoom levels of the map (houses are opened, not zoomed to as a level). */
-export type MapLevel = 'country' | 'region' | 'neighborhood';
-export const MAP_LEVELS: readonly MapLevel[] = ['country', 'region', 'neighborhood'];
-
-/** Camera distance (km) thresholds between levels. */
-export const LEVEL_REGION_BELOW_KM = 560;
-export const LEVEL_STREET_BELOW_KM = 7;
-
-export function levelForDistance(distanceKm: number): MapLevel {
-  if (distanceKm < LEVEL_STREET_BELOW_KM) return 'neighborhood';
-  if (distanceKm < LEVEL_REGION_BELOW_KM) return 'region';
-  return 'country';
-}
-
 /** ISO 3166-2:TN code → display name key. */
 export const GOVERNORATE_KEY_BY_ISO: Readonly<Record<string, TranslationKey>> = {
   'TN-11': 'gov.tunis',

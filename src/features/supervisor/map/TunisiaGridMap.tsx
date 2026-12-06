@@ -1,17 +1,20 @@
 /**
  * Supervisor grid map: a full-bleed, sculptural 3D model of Tunisia only
- * (Three.js, lazy chunk) with semantic zoom: National → Governorate → Street.
- * Wheel/pinch and clicks move between levels in both directions; the
- * breadcrumb follows the camera. Only translucent glass HUD floats over the
- * canvas, including the Urgent Incidents overlay on the right edge. Labels are
- * rendered once per data change and positioned by the scene via direct DOM
- * transforms (no React work during camera motion). Colours come from CSS
- * tokens (mapTheme.ts), places from the snapshot.
+ * (Three.js, lazy chunk) driven by one five-level ladder:
+ * National → Dispatch region → Governorate → Delegation → Street (sector diorama).
+ * Clicks, breadcrumbs, Back and Esc move on the ladder; every move is a camera
+ * flight with a synchronised crossfade, and the labels of the old level are
+ * swapped for the new ones at mid-flight (the scene says when). Urgent
+ * incidents and house search resolve a monitored home to its sector and fly
+ * straight into the street diorama with the stand-in building highlighted.
+ * Only translucent glass HUD floats over the canvas. Colours come from CSS
+ * tokens (mapTheme.ts), data from the data service.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Box, Home, Layers, Minus, Plus, Square, Sun, X, Zap } from 'lucide-react';
-import type { AreaNode, BreadcrumbItem, ConnectivityStatus, DelegationDetail, GovernorateDetail, GridSnapshot, HouseNode, NationalOverview, NodeId, NodeState, SectorStreetView } from '@/types';
+import type { AreaNode, ConnectivityStatus, DelegationDetail, GovernorateDetail, GridSnapshot, MeterPointLocation, NationalOverview, NodeId, NodeState, RegionDetail, SectorStreetView } from '@/types';
 import { DISPATCH_REGION_IDS, NODE_STATES } from '@/types';
+import { getDataService } from '@/services/dataService';
 import { useDataQuery } from '@/hooks/useDataQuery';
 import { MOBILE_QUERY } from '@/hooks/useMediaQuery';
 import { useT } from '@/i18n/useT';
@@ -20,61 +23,46 @@ import { InlineAlert } from '@/components/ui/Feedback';
 import { NODE_STATE_SPEC } from '@/components/ui/tones';
 import { GridBreadcrumbs } from '../grid/GridPanels';
 import { NodeHoverCard, useClampedPosition } from '../grid/NodeHoverCard';
-import type { GridScene, SceneHit } from './gridScene';
-import { GOVERNORATE_KEY_BY_ISO, MAP_LEVELS, TIER_ROOT, tierParent, type MapLevel, type TierLevel, type TierState, type TierTarget } from './mapMeta';
+import type { GridScene } from './gridScene';
+import { TIER_ROOT, tierParent, type TierLevel, type TierState, type TierTarget } from './mapMeta';
 import { prefersReducedMotion, readMapPalette } from './mapTheme';
 import { UrgentIncidents, type UrgentIncident } from './UrgentIncidents';
-
-interface Hover {
-  readonly hit: SceneHit;
-  readonly x: number;
-  readonly y: number;
-}
 
 interface TunisiaGridMapProps {
   readonly snapshot: GridSnapshot;
   readonly focus: AreaNode;
-  readonly path: readonly BreadcrumbItem[];
   readonly selectedHouseId: NodeId | null;
   readonly onFocus: (nodeId: NodeId) => void;
   readonly onOpenHouse: (nodeId: NodeId) => void;
-  /** Closes the opened home (the incident street view) and returns to the ladder. */
-  readonly onCloseHouse: () => void;
-  /** Focus an incident target: its area becomes the focus and a home opens in the drawer. */
-  readonly onLocate: (nodeId: NodeId) => void;
   readonly viewSwitch: ReactNode;
   readonly search: ReactNode;
   readonly hoverEnabled: boolean;
   readonly help: string;
 }
 
-function DimCard({ name, x, y, width, height }: { readonly name: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }) {
-  const { t } = useT();
-  const { ref, style } = useClampedPosition(x, y, width, height);
-  return (
-    <div ref={ref} role="tooltip" className="map-hover-card pointer-events-none absolute z-20 rounded-lg px-3 py-2 text-sm surface-glass" style={style}>
-      <p className="font-semibold text-ink">{name}</p>
-      <p className="text-xs text-ink-muted">{t('grid.notMonitored')}</p>
-    </div>
-  );
-}
-
 const ALERTING: ReadonlySet<NodeState> = new Set(['ai_anomaly', 'confirmed_fault', 'power_off', 'under_investigation']);
 const TIER_STEPS = ['map.tier.national', 'map.tier.zone', 'map.tier.governorate', 'map.tier.delegation', 'map.tier.street'] as const;
 
+/** A located home: the street-view building that stands in for its meter point. */
+interface Located {
+  readonly location: MeterPointLocation;
+  readonly state: NodeState;
+}
+
 interface TierCardProps {
   readonly hover: { readonly target: TierTarget; readonly x: number; readonly y: number };
-  readonly snapshot: GridSnapshot;
   readonly govData: GovernorateDetail | undefined;
   readonly delData: DelegationDetail | undefined;
   readonly secData: SectorStreetView | undefined;
   readonly overview: NationalOverview | undefined;
+  readonly located: Located | null;
+  readonly snapshot: GridSnapshot;
   readonly width: number;
   readonly height: number;
 }
 
-/** Hover summary for ladder targets (dispatch zone, governorate, delegation, sector, building). */
-function TierCard({ hover, snapshot, govData, delData, secData, overview, width, height }: TierCardProps) {
+/** Hover summary for ladder targets (dispatch zone, delegation, sector, building). */
+function TierCard({ hover, govData, delData, secData, overview, located, snapshot, width, height }: TierCardProps) {
   const { t, fmt, place } = useT();
   const { ref, style } = useClampedPosition(hover.x, hover.y, width, height);
   const { target } = hover;
@@ -84,11 +72,10 @@ function TierCard({ hover, snapshot, govData, delData, secData, overview, width,
   if (target.kind === 'dispatch') {
     const zone = overview?.dispatchRegions.find((z) => z.id === target.id);
     title = zone === undefined ? '' : t(`dispatch.${zone.id}`);
-    if (zone !== undefined) lines.push(t('map.tier.counts', { delegations: zone.counts.delegations, sectors: zone.counts.sectors, buildings: fmt.number(zone.counts.buildings, 0) }));
-  } else if (target.kind === 'governorate') {
-    const node = snapshot.nodes[target.id];
-    title = place(node?.name ?? '');
-    if (node !== undefined && node.level !== 'house') lines.push(t('grid.homesCount', { count: node.houseCount }));
+    if (zone !== undefined) {
+      lines.push(t('map.tier.counts', { delegations: zone.counts.delegations, sectors: zone.counts.sectors, buildings: fmt.number(zone.counts.buildings, 0) }));
+      lines.push(`${t('map.stats.load')}: ${t('map.tier.mw', { value: fmt.number(zone.loadMw, 1) })} · ${t('map.tier.simulated')}`);
+    }
   } else if (target.kind === 'delegation') {
     const d = govData?.delegations.find((x) => x.id === target.id);
     title = place(d?.name ?? '');
@@ -102,13 +89,14 @@ function TierCard({ hover, snapshot, govData, delData, secData, overview, width,
       lines.push(`${t('map.tier.buildings')}: ${sec.buildingCount} · ${t('unit.kvaValue', { value: sec.transformer.ratingKva })} · ${sec.transformer.loadPct} %`);
       lines.push(`${t('map.tier.pv')}: ${t('unit.kwValue', { value: fmt.number(sec.pvExportKw, 1) })} · ${t('map.tier.faults')}: ${sec.activeFaults}`);
     }
-  } else {
+  } else if (target.kind === 'building') {
     const b = secData?.buildings.find((x) => x.id === target.id);
     title = b?.name ?? '';
     status = b?.connectivity ?? null;
     if (b !== undefined) {
       lines.push(`${t(`building.${b.kind}`)} · ${t('map.tier.floors', { count: b.floors })}`);
       lines.push(b.loadKw === null ? t('map.tier.noMeter') : `${t('unit.kwValue', { value: fmt.number(b.loadKw, 1) })}${b.pvKwp === null ? '' : ` · PV ${fmt.number(b.pvKwp, 1)} kWp`}`);
+      if (located?.location.buildingId === b.id) lines.push(t('map.tier.standIn', { name: place(snapshot.nodes[located.location.houseId]?.name ?? '') }));
     }
   }
   return (
@@ -138,50 +126,69 @@ function truncateTier(state: TierState, level: TierLevel): TierState {
   return { ...state, level: 4, sectorId: null };
 }
 
-export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus, onOpenHouse, onCloseHouse, onLocate, viewSwitch, search, hoverEnabled, help }: TunisiaGridMapProps) {
+function sameTier(a: TierState, b: TierState): boolean {
+  return a.level === b.level && a.dispatchId === b.dispatchId && a.governorateId === b.governorateId && a.delegationId === b.delegationId && a.sectorId === b.sectorId;
+}
+
+/** Keeps the last loaded value so the outgoing level's labels can fade out after its query is switched off. */
+function useLast<T>(value: T | undefined): T | undefined {
+  const ref = useRef(value);
+  if (value !== undefined) ref.current = value;
+  return ref.current;
+}
+
+export function TunisiaGridMap({ snapshot, focus, selectedHouseId, onFocus, onOpenHouse, viewSwitch, search, hoverEnabled, help }: TunisiaGridMapProps) {
   const { t, fmt, place } = useT();
   const viewportRef = useRef<HTMLDivElement>(null);
   const labelLayerRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GridScene | null>(null);
-  const cameraFocusRef = useRef<NodeId | null>(snapshot.rootId);
-  const flownHouseRef = useRef<NodeId | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [level, setLevel] = useState<MapLevel>('country');
   const [flat, setFlat] = useState(false);
-  const [hover, setHover] = useState<Hover | null>(null);
   const [legendOpen, setLegendOpen] = useState(false);
   // Open by default on desktop; a compact pill on phones so the map stays visible.
   const [incidentsOpen, setIncidentsOpen] = useState(() => !window.matchMedia(MOBILE_QUERY).matches);
   const [filter, setFilter] = useState<ReadonlySet<NodeState> | null>(null);
   const [size, setSize] = useState({ width: 1, height: 1 });
 
-  const latest = useRef({ snapshot, focus, onFocus, onOpenHouse, onCloseHouse });
-  latest.current = { snapshot, focus, onFocus, onOpenHouse, onCloseHouse };
-
-  /* Five-level ladder: national → dispatch zone → governorate → delegation → sector street view. */
-  const legacy = selectedHouseId !== null;
+  /* Ladder state, and the level whose labels are on screen (swapped at mid-flight). */
   const [tier, setTierState] = useState<TierState>(TIER_ROOT);
   const tierRef = useRef(tier);
   tierRef.current = tier;
+  const [labelTier, setLabelTier] = useState<TierState>(TIER_ROOT);
   const [tierHover, setTierHover] = useState<{ readonly target: TierTarget; readonly x: number; readonly y: number } | null>(null);
   const [selectedBuilding, setSelectedBuilding] = useState<NodeId | null>(null);
+  const [located, setLocated] = useState<Located | null>(null);
+  const locateRequest = useRef(0);
+
   const overviewQuery = useDataQuery('tier-overview', (s) => s.getNationalOverview());
   const overview = overviewQuery.data;
-  const zoneQuery = useDataQuery(`tier-zone:${tier.dispatchId ?? ''}`, (s) => s.getRegionDetail(tier.dispatchId ?? 'grand_tunis'), { enabled: tier.level === 2 && tier.dispatchId !== null });
+  const zoneQuery = useDataQuery(`tier-zone:${tier.dispatchId ?? ''}`, (s) => s.getRegionDetail(tier.dispatchId ?? 'grand_tunis'), { enabled: tier.level >= 2 && tier.dispatchId !== null });
   const govQuery = useDataQuery(`tier-gov:${tier.governorateId ?? ''}`, (s) => s.getGovernorateDetail(tier.governorateId ?? ''), { enabled: tier.level >= 3 && tier.governorateId !== null });
   const delQuery = useDataQuery(`tier-del:${tier.delegationId ?? ''}`, (s) => s.getDelegationDetail(tier.delegationId ?? ''), { enabled: tier.level >= 4 && tier.delegationId !== null });
   const secQuery = useDataQuery(`tier-sec:${tier.sectorId ?? ''}`, (s) => s.getSectorStreetView(tier.sectorId ?? ''), { enabled: tier.level >= 5 && tier.sectorId !== null });
+  const zoneData = tier.level >= 2 && zoneQuery.data?.id === tier.dispatchId ? zoneQuery.data : undefined;
   const govData = tier.level >= 3 && govQuery.data?.governorate.governorateId === tier.governorateId ? govQuery.data : undefined;
   const delData = tier.level >= 4 && govData !== undefined && delQuery.data?.delegation.id === tier.delegationId ? delQuery.data : undefined;
   const secData = tier.level >= 5 && delData !== undefined && secQuery.data?.sector.id === tier.sectorId ? secQuery.data : undefined;
+  // Label data follows the label level (it may lag the ladder while the old labels fade out).
+  const lastZone = useLast<RegionDetail>(zoneData);
+  const lastGov = useLast<GovernorateDetail>(govData);
+  const lastDel = useLast<DelegationDetail>(delData);
+  const lastSec = useLast<SectorStreetView>(secData);
   const zoneOf = (regionId: NodeId) => overview?.dispatchRegions.find((zone) => zone.governorateIds.includes(regionId))?.id ?? null;
 
-  /** Moves on the ladder and keeps the route focus (list view, breadcrumbs elsewhere) in step. */
-  const go = (next: TierState) => {
+  const latest = useRef({ snapshot, focus, onFocus, onOpenHouse, selectedHouseId });
+  latest.current = { snapshot, focus, onFocus, onOpenHouse, selectedHouseId };
+
+  /** Moves on the ladder and keeps the route focus (list view, search) in step. */
+  const go = (next: TierState, keepLocated = false) => {
+    if (sameTier(next, tierRef.current)) return;
+    tierRef.current = next;
     setTierState(next);
     setSelectedBuilding(null);
     setTierHover(null);
+    if (!keepLocated && next.level < 5) setLocated(null);
     const { snapshot: snap, focus: current, onFocus: focusNode } = latest.current;
     const wanted = next.level >= 4 && next.delegationId !== null && snap.nodes[next.delegationId] !== undefined ? next.delegationId : next.level >= 3 ? next.governorateId : snap.rootId;
     if (wanted !== null && wanted !== current.id) focusNode(wanted);
@@ -192,20 +199,49 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
     if (target.kind === 'dispatch') {
       const zone = DISPATCH_REGION_IDS.find((id) => id === target.id);
       if (zone !== undefined) go({ level: 2, dispatchId: zone, governorateId: null, delegationId: null, sectorId: null });
-    } else if (target.kind === 'governorate') go({ level: 3, dispatchId: now.dispatchId ?? zoneOf(target.id), governorateId: target.id, delegationId: null, sectorId: null });
+    } else if (target.kind === 'governorate') go({ level: 3, dispatchId: zoneOf(target.id) ?? now.dispatchId, governorateId: target.id, delegationId: null, sectorId: null });
     else if (target.kind === 'delegation') go({ ...now, level: 4, delegationId: target.id, sectorId: null });
     else if (target.kind === 'sector') go({ ...now, level: 5, sectorId: target.id });
     else setSelectedBuilding((current) => (current === target.id ? null : target.id));
   };
 
   const stepOut = () => {
-    if (legacy) latest.current.onCloseHouse();
-    else if (tierRef.current.level > 1) go(tierParent(tierRef.current));
+    if (tierRef.current.level > 1) go(tierParent(tierRef.current));
   };
+
+  /** Deep link: resolve a monitored home to region → governorate → delegation → sector and fly into its street. */
+  const locate = (nodeId: NodeId) => {
+    const { snapshot: snap } = latest.current;
+    const node = snap.nodes[nodeId];
+    if (node === undefined) return;
+    if (node.level !== 'house') {
+      // An area incident: the closest ladder level that shows it.
+      if (node.level === 'region') go({ level: 3, dispatchId: zoneOf(node.id), governorateId: node.id, delegationId: null, sectorId: null });
+      else if (node.level === 'neighborhood' && node.parentId !== null) go({ level: 4, dispatchId: zoneOf(node.parentId), governorateId: node.parentId, delegationId: node.id, sectorId: null });
+      return;
+    }
+    if (located?.location.houseId === nodeId && tierRef.current.sectorId === located.location.sectorId && tierRef.current.level === 5) return;
+    const request = locateRequest.current + 1;
+    locateRequest.current = request;
+    getDataService()
+      .locateMeterPoint(nodeId)
+      .then((location) => {
+        if (locateRequest.current !== request) return;
+        setLocated({ location, state: latest.current.snapshot.nodes[nodeId]?.state ?? 'normal' });
+        go({ level: 5, dispatchId: location.dispatchRegionId, governorateId: location.governorateId, delegationId: location.delegationId, sectorId: location.sectorId }, true);
+      })
+      .catch(() => {
+        // No street view for this home: fall back to its delegation.
+        if (node.parentId !== null) locate(node.parentId);
+      });
+  };
+
   const chooseRef = useRef(choose);
   chooseRef.current = choose;
   const stepOutRef = useRef(stepOut);
   stepOutRef.current = stepOut;
+  const locateRef = useRef(locate);
+  locateRef.current = locate;
 
   // Create the Three.js scene once (its module is a lazy chunk).
   useEffect(() => {
@@ -226,28 +262,11 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
             viewport,
             readMapPalette(),
             {
-              onLevel: setLevel,
-              onSettle: (id) => {
-                cameraFocusRef.current = id;
-                if (id !== latest.current.focus.id) latest.current.onFocus(id);
-              },
-              // Called only when the hovered target changes (never per frame or per mouse move).
-              onHover: (hit, x, y) => setHover(hit === null ? null : { hit, x, y }),
-              onPick: (hit) => {
-                const { snapshot: snap, focus: current } = latest.current;
-                const node = hit.nodeId === null ? undefined : snap.nodes[hit.nodeId];
-                if (node === undefined) return;
-                setHover(null);
-                if (node.level === 'house') latest.current.onOpenHouse(node.id);
-                else if (node.id === current.id) scene?.flyTo(node.id);
-                else latest.current.onFocus(node.id);
-              },
               onBackdrop: () => stepOutRef.current(),
-              onTierPick: (target) => {
-                setHover(null);
-                chooseRef.current(target);
-              },
+              onTierPick: (target) => chooseRef.current(target),
+              // Called only when the hovered target changes (never per frame or per mouse move).
               onTierHover: (target, x, y) => setTierHover(target === null ? null : { target, x, y }),
+              onLabelSwap: () => setLabelTier(tierRef.current),
             },
             prefersReducedMotion(),
           );
@@ -256,9 +275,6 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
           return;
         }
         sceneRef.current = scene;
-        // A fresh scene starts on the national view: let the effects below re-sync it.
-        cameraFocusRef.current = latest.current.snapshot.rootId;
-        flownHouseRef.current = null;
         observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
         setReady(true);
       })
@@ -275,6 +291,21 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
     };
   }, []);
 
+  // Global Esc: one level up, wherever focus is (canvas, header, HUD), except while typing or with a drawer open.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const target = event.target as HTMLElement | null;
+      if (target !== null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      if (latest.current.selectedHouseId !== null || document.querySelector('[role="dialog"]') !== null) return;
+      if (tierRef.current.level <= 1) return;
+      event.preventDefault();
+      stepOutRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   useEffect(() => {
     if (overview !== undefined && ready) sceneRef.current?.setOverview(overview);
   }, [overview, ready]);
@@ -287,15 +318,12 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
     scene.setLabelLayer(labelLayerRef.current);
   }, [snapshot, ready]);
 
-  // Ladder state → scene (legacy incident street view owns the camera while a home is open).
+  // Ladder → scene (plans the flight; async levels wait for their data inside the scene).
   useEffect(() => {
-    const scene = sceneRef.current;
-    if (scene === null || !ready) return;
-    scene.setLegacy(legacy);
-    scene.setTier(tier);
-  }, [tier, legacy, ready]);
+    if (ready) sceneRef.current?.setTier(tier);
+  }, [tier, ready]);
 
-  // Lazy tier data → scene: governorate tiles, delegation sectors, street patch (disposed when leaving).
+  // Lazy tier data → scene: governorate tiles, delegation sectors, street diorama.
   useEffect(() => {
     const scene = sceneRef.current;
     if (scene === null || !ready) return;
@@ -305,91 +333,44 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
   }, [govData, delData, secData, ready]);
 
   useEffect(() => sceneRef.current?.setSelectedBuilding(selectedBuilding), [selectedBuilding, secData, ready]);
-
-  // Route focus changed elsewhere (search, list, incident locate, breadcrumbs): bring the ladder with it.
   useEffect(() => {
-    if (overview === undefined) return;
+    const live = located === null ? undefined : snapshot.nodes[located.location.houseId]?.state;
+    sceneRef.current?.setIncidentBuilding(located?.location.buildingId ?? null, live ?? located?.state ?? 'normal');
+  }, [located, secData, snapshot, ready]);
+
+  // Route focus changed elsewhere (search, list): bring the ladder with it.
+  useEffect(() => {
+    if (overview === undefined || latest.current.selectedHouseId !== null) return;
     const now = tierRef.current;
     if (focus.level === 'country') {
-      if (now.level >= 3) setTierState(TIER_ROOT);
+      if (now.level >= 3) go(TIER_ROOT);
     } else if (focus.level === 'region') {
-      if (now.governorateId !== focus.id || now.level < 3) setTierState({ level: 3, dispatchId: zoneOf(focus.id), governorateId: focus.id, delegationId: null, sectorId: null });
+      if (now.governorateId !== focus.id || now.level < 3) go({ level: 3, dispatchId: zoneOf(focus.id), governorateId: focus.id, delegationId: null, sectorId: null });
     } else if (focus.level === 'neighborhood' && focus.parentId !== null) {
-      if (now.delegationId !== focus.id || now.level < 4) setTierState({ level: 4, dispatchId: zoneOf(focus.parentId), governorateId: focus.parentId, delegationId: focus.id, sectorId: null });
+      if (now.delegationId !== focus.id || now.level < 4) go({ level: 4, dispatchId: zoneOf(focus.parentId), governorateId: focus.parentId, delegationId: focus.id, sectorId: null });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus.id, overview]);
 
-  // Breadcrumb / search / list → legacy camera (unless the camera itself chose this focus).
+  // A home opened elsewhere (search, the stand-in building): fly into its street view.
   useEffect(() => {
-    const scene = sceneRef.current;
-    if (scene === null || !ready) return;
-    scene.setFocus(focus.id);
-    if (legacy && focus.id !== cameraFocusRef.current) {
-      cameraFocusRef.current = focus.id;
-      scene.flyTo(focus.id);
-    }
-  }, [focus.id, ready, legacy]);
-
-  // Selected house: highlight and glide to it.
-  useEffect(() => {
-    const scene = sceneRef.current;
-    if (scene === null || !ready) return;
-    scene.setSelectedHouse(selectedHouseId);
-    if (selectedHouseId !== null && selectedHouseId !== flownHouseRef.current) scene.flyTo(selectedHouseId);
-    flownHouseRef.current = selectedHouseId;
-  }, [selectedHouseId, ready]);
+    if (selectedHouseId !== null && ready && overview !== undefined) locateRef.current(selectedHouseId);
+  }, [selectedHouseId, ready, overview]);
 
   useEffect(() => sceneRef.current?.setStateFilter(filter), [filter, ready]);
   useEffect(() => {
     sceneRef.current?.setHoverEnabled(hoverEnabled);
-    if (!hoverEnabled) {
-      setHover(null);
-      setTierHover(null);
-    }
+    if (!hoverEnabled) setTierHover(null);
   }, [hoverEnabled, ready]);
-  // Re-read and measure labels after any render that may have changed them (data, language).
+  // Re-read and measure labels after any render that may have changed them (data, language, swap).
   useLayoutEffect(() => sceneRef.current?.refreshLabels());
 
-  const regions = useMemo(() => Object.values(snapshot.nodes).filter((node): node is AreaNode => node.level === 'region'), [snapshot]);
-  const hoods = useMemo(() => Object.values(snapshot.nodes).filter((node): node is AreaNode => node.level === 'neighborhood'), [snapshot]);
-  // Street level labels only alerting / incident homes (and the selected one); the scene scopes them to the focused district.
-  const streetHouses = useMemo(
-    () =>
-      Object.values(snapshot.nodes).filter(
-        (node): node is HouseNode => node.level === 'house' && (node.id === selectedHouseId || node.activeIncidentId !== null || node.state !== 'normal' && node.state !== 'prosumer_exporting'),
-      ),
-    [snapshot, selectedHouseId],
-  );
-
-  const activate = (nodeId: NodeId) => {
-    const node = snapshot.nodes[nodeId];
-    if (node === undefined) return;
-    if (node.level === 'house') onOpenHouse(node.id);
-    else if (node.id === focus.id) sceneRef.current?.flyTo(node.id);
-    else onFocus(node.id);
-  };
-
-  const locateIncident = (item: UrgentIncident) => {
-    setHover(null);
-    // Fly first (focus + selected house effects), then pulse the home's circuit once its street is built.
-    onLocate(item.target);
-    if (item.target === selectedHouseId) sceneRef.current?.flyTo(item.target);
-    sceneRef.current?.pulseCircuit(item.target);
-  };
+  const locateIncident = (item: UrgentIncident) => locate(item.target);
 
   const toggleIncidents = () => {
     if (legendOpen) {
       setLegendOpen(false);
       setIncidentsOpen(true);
     } else setIncidentsOpen((open) => !open);
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape' && (legacy || tier.level > 1)) {
-      event.stopPropagation();
-      stepOut();
-    }
   };
 
   const toggleState = (state: NodeState) => {
@@ -403,13 +384,18 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
 
   const delegationOf = (id: NodeId | null) => govData?.delegations.find((d) => d.id === id);
   const sectorOf = (id: NodeId | null) => delData?.sectors.find((sector) => sector.id === id);
-  const tierPath: BreadcrumbItem[] = [{ nodeId: 'tier:1', name: t('grid.countryName'), level: 'country' }];
-  if (tier.dispatchId !== null) tierPath.push({ nodeId: 'tier:2', name: t(`dispatch.${tier.dispatchId}`), level: 'region' });
-  if (tier.governorateId !== null && tier.level >= 3) tierPath.push({ nodeId: 'tier:3', name: place(snapshot.nodes[tier.governorateId]?.name ?? ''), level: 'region' });
-  if (tier.delegationId !== null && tier.level >= 4) tierPath.push({ nodeId: 'tier:4', name: place(delegationOf(tier.delegationId)?.name ?? snapshot.nodes[tier.delegationId]?.name ?? ''), level: 'neighborhood' });
-  if (tier.sectorId !== null && tier.level >= 5) tierPath.push({ nodeId: 'tier:5', name: sectorOf(tier.sectorId)?.name ?? '', level: 'neighborhood' });
-  const activeSectorId = tierHover?.target.kind === 'sector' ? tierHover.target.id : (delData?.sectors[0]?.id ?? null);
+  const tierPath: { nodeId: string; name: string; level: 'country' | 'region' }[] = [{ nodeId: 'tier:1', name: t('grid.countryName'), level: 'country' }];
+  if (tier.dispatchId !== null && tier.level >= 2) tierPath.push({ nodeId: 'tier:2', name: t(`dispatch.${tier.dispatchId}`), level: 'region' as const });
+  if (tier.governorateId !== null && tier.level >= 3) tierPath.push({ nodeId: 'tier:3', name: place(snapshot.nodes[tier.governorateId]?.name ?? ''), level: 'region' as const });
+  if (tier.delegationId !== null && tier.level >= 4) tierPath.push({ nodeId: 'tier:4', name: place(delegationOf(tier.delegationId)?.name ?? snapshot.nodes[tier.delegationId]?.name ?? ''), level: 'region' as const });
+  if (tier.sectorId !== null && tier.level >= 5) tierPath.push({ nodeId: 'tier:5', name: sectorOf(tier.sectorId)?.name ?? '', level: 'region' as const });
   const hoveredBuilding = tierHover?.target.kind === 'building' ? tierHover.target.id : null;
+
+  const zoneAlert = (governorateIds: readonly NodeId[]) =>
+    governorateIds.some((id) => {
+      const node = snapshot.nodes[id];
+      return node !== undefined && node.level !== 'house' && (ALERTING.has(node.state) || NODE_STATES.some((s) => ALERTING.has(s) && node.stateCounts[s] > 0));
+    });
 
   const tierStats = (): { label: string; value: string }[] => {
     const counts = (c: { delegations: number; sectors: number; buildings: number }) => [
@@ -417,15 +403,18 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
       { label: t('map.tier.sectors'), value: String(c.sectors) },
       { label: t('map.tier.buildings'), value: fmt.number(c.buildings, 0) },
     ];
-    if (tier.level === 1) return [{ label: t('map.tier.zone'), value: String(overview?.dispatchRegions.length ?? 0) }, ...counts(overview?.counts ?? { delegations: 0, sectors: 0, buildings: 0 })];
+    if (tier.level === 1) {
+      const mw = (overview?.dispatchRegions ?? []).reduce((sum, z) => sum + z.loadMw, 0);
+      return [{ label: t('map.tier.zone'), value: String(overview?.dispatchRegions.length ?? 0) }, ...counts(overview?.counts ?? { delegations: 0, sectors: 0, buildings: 0 }), { label: t('map.stats.load'), value: t('map.tier.mw', { value: fmt.number(mw, 1) }) }];
+    }
     if (tier.level === 2) {
       const zone = overview?.dispatchRegions.find((z) => z.id === tier.dispatchId);
       const c = zone?.counts ?? { delegations: 0, sectors: 0, buildings: 0 };
       return [
         { label: t('map.tier.governorate'), value: String(zone?.governorateIds.length ?? 0) },
-        { label: t('map.tier.zones'), value: String(zoneQuery.data?.id === tier.dispatchId ? zoneQuery.data.posteSources.length : '…') },
+        { label: t('map.tier.zones'), value: zoneData === undefined ? '…' : String(zoneData.posteSources.length) },
         { label: t('map.tier.delegation'), value: String(c.delegations) },
-        { label: t('map.tier.buildings'), value: fmt.number(c.buildings, 0) },
+        { label: t('map.stats.load'), value: zone === undefined ? '…' : t('map.tier.mw', { value: fmt.number(zone.loadMw, 1) }) },
       ];
     }
     if (tier.level === 3 || tier.level === 4) {
@@ -438,37 +427,51 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
     return [
       { label: t('map.stats.load'), value: sector.loadKw === null ? t('common.noData') : `${t('unit.kwValue', { value: fmt.number(sector.loadKw, 0) })}${sector.connectivity === 'legacy_electrified' ? ` · ${t('map.tier.estimated')}` : ''}` },
       { label: t('map.tier.buildings'), value: String(sector.buildingCount) },
-      { label: t('map.stats.transformer'), value: `${sector.transformer.loadPct} % · ${t('unit.kvaValue', { value: sector.transformer.ratingKva })}` },
+      { label: t('map.stats.transformer'), value: sector.connectivity === 'unconnected' ? '–' : `${sector.transformer.loadPct} % · ${t('unit.kvaValue', { value: sector.transformer.ratingKva })}` },
       { label: t('map.tier.pv'), value: t('unit.kwValue', { value: fmt.number(sector.pvExportKw, 1) }) },
       { label: t('map.tier.faults'), value: String(sector.activeFaults) },
     ];
   };
 
-  /** Exactly the labels the current ladder level allows; the scene only positions them. */
+  /** Exactly the labels the label level allows; the scene positions and fades them. */
   const tierLabels = () => {
-    if (legacy) return null;
-    if (tier.level === 1) {
-      return (overview?.dispatchRegions ?? []).map((zone) => (
-        <button key={zone.id} type="button" data-tier="dispatch" data-id={zone.id} data-kind="dispatch" className="map-label map-tier-label focus-ring" onClick={() => choose({ kind: 'dispatch', id: zone.id })} aria-label={t('map.tier.zoneAria', { name: t(`dispatch.${zone.id}`), count: zone.governorateIds.length })}>
-          {t(`dispatch.${zone.id}`)}
-        </button>
-      ));
-    }
-    if (tier.level === 2) {
-      const members = overview?.dispatchRegions.find((zone) => zone.id === tier.dispatchId)?.governorateIds ?? [];
-      return members.map((id) => {
-        const node = snapshot.nodes[id];
-        if (node === undefined) return null;
+    const lt = labelTier;
+    if (lt.level === 1) {
+      return (overview?.dispatchRegions ?? []).map((zone) => {
+        const alert = zoneAlert(zone.governorateIds);
+        const mw = t('map.tier.mw', { value: fmt.number(zone.loadMw, 1) });
         return (
-          <button key={id} type="button" data-tier="governorate" data-id={id} data-kind="governorate" data-tone={node.state} className="map-label map-tier-label focus-ring" onClick={() => choose({ kind: 'governorate', id })} aria-label={t('map.tier.open', { name: place(node.name) })}>
-            <span data-tone={node.state} className="map-label-dot" aria-hidden="true" />
-            {place(node.name)}
+          <button key={zone.id} type="button" data-tier="dispatch" data-id={zone.id} data-kind="dispatch" className="map-label map-tier-label focus-ring" onClick={() => choose({ kind: 'dispatch', id: zone.id })} aria-label={`${t('map.tier.zoneAria', { name: t(`dispatch.${zone.id}`), count: zone.governorateIds.length })} ${mw}.${alert ? ` ${t('map.tier.alertActive')}.` : ''}`}>
+            {alert && <span data-tone="confirmed_fault" className="map-label-dot map-label-alert" aria-hidden="true" />}
+            <span>{t(`dispatch.${zone.id}`)}</span>
+            <span className="map-label-load numeric">{mw}</span>
           </button>
         );
       });
     }
-    if (tier.level === 3) {
-      return (govData?.delegations ?? []).map((d) => (
+    if (lt.level === 2) {
+      const zone = lastZone?.id === lt.dispatchId ? lastZone : undefined;
+      const members = overview?.dispatchRegions.find((z) => z.id === lt.dispatchId)?.governorateIds ?? [];
+      return members.map((id) => {
+        const node = snapshot.nodes[id];
+        if (node === undefined) return null;
+        const Icon = NODE_STATE_SPEC[node.state].icon;
+        const summary = zone?.governorates.find((g) => g.governorateId === id);
+        const mw = summary === undefined ? null : t('map.tier.mw', { value: fmt.number(summary.loadMw, 1) });
+        return (
+          <button key={id} type="button" data-tier="governorate" data-id={id} data-kind="governorate" data-tone={node.state} className="map-label map-tier-label map-label-gov focus-ring" onClick={() => choose({ kind: 'governorate', id })} aria-label={t('map.tier.govAria', { name: place(node.name), state: t(`nodeState.${node.state}`), load: mw ?? t('common.noData') })}>
+            <span className="map-label-icon" aria-hidden="true">
+              <Icon className="size-3" />
+            </span>
+            <span>{place(node.name)}</span>
+            {mw !== null && <span className="map-label-load numeric">{mw}</span>}
+          </button>
+        );
+      });
+    }
+    if (lt.level === 3) {
+      const gov = lastGov?.governorate.governorateId === lt.governorateId ? lastGov : undefined;
+      return (gov?.delegations ?? []).map((d) => (
         <button key={d.id} type="button" data-tier="delegation" data-id={d.id} data-kind="delegation" className="map-label map-tier-label focus-ring" onClick={() => choose({ kind: 'delegation', id: d.id })} aria-label={`${t('map.tier.open', { name: place(d.name) })} · ${t(`conn.${d.connectivity}`)}`}>
           <ConnDot status={d.connectivity} />
           {place(d.name)}
@@ -476,34 +479,57 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
         </button>
       ));
     }
-    if (tier.level === 4) {
-      const sectors = delData?.sectors ?? [];
-      const active = sectors.find((sector) => sector.id === activeSectorId);
-      return (
-        <>
-          {sectors.map((sector) => (
-            <button key={sector.id} type="button" data-tier="sector" data-id={sector.id} data-kind="sector" className="map-label map-tier-label focus-ring" onClick={() => choose({ kind: 'sector', id: sector.id })} aria-label={`${t('map.tier.open', { name: sector.name })} · ${t(`conn.${sector.connectivity}`)}`}>
-              <ConnDot status={sector.connectivity} />
-              {t('map.tier.sectorLabel', { name: sector.name, pct: sector.connectivity === 'unconnected' ? '–' : sector.transformer.loadPct })}
-            </button>
-          ))}
-          {active === undefined || active.connectivity === 'unconnected' ? null : (
-            <button key={`${active.id}:poste`} type="button" data-tier="poste" data-id={active.id} data-kind="poste" tabIndex={-1} className="map-label map-label-station map-tier-label focus-ring" onClick={() => choose({ kind: 'sector', id: active.id })} aria-label={t('map.tier.open', { name: active.transformer.name })}>
-              <Zap aria-hidden="true" className="size-3" />
-              {t('map.tier.posteLabel', { name: active.transformer.name, kva: active.transformer.ratingKva, pct: active.transformer.loadPct })}
-            </button>
-          )}
-        </>
-      );
-    }
-    return (secData?.buildings ?? [])
-      .filter((b) => b.id === selectedBuilding || b.id === hoveredBuilding || ALERTING.has(b.state))
-      .map((b) => (
-        <button key={b.id} type="button" data-tier="building" data-id={b.id} data-kind="building" data-tone={b.state} className="map-label map-label-house map-tier-label focus-ring" onClick={() => choose({ kind: 'building', id: b.id })} aria-label={`${b.name}: ${t(`nodeState.${b.state}`)}`}>
-          <ConnDot status={b.connectivity} />
-          {b.name}
+    if (lt.level === 4) {
+      const del = lastDel?.delegation.id === lt.delegationId ? lastDel : undefined;
+      return (del?.sectors ?? []).map((sector) => (
+        <button key={sector.id} type="button" data-tier="sector" data-id={sector.id} data-kind="sector" className="map-label map-tier-label focus-ring" onClick={() => choose({ kind: 'sector', id: sector.id })} aria-label={`${t('map.tier.open', { name: sector.name })} · ${t(`conn.${sector.connectivity}`)}`}>
+          <ConnDot status={sector.connectivity} />
+          {t('map.tier.sectorLabel', { name: sector.name, pct: sector.connectivity === 'unconnected' ? '–' : sector.transformer.loadPct })}
         </button>
       ));
+    }
+    const view = lastSec?.sector.id === lt.sectorId ? lastSec : undefined;
+    if (view === undefined) return null;
+    const incidentId = located?.location.sectorId === view.sector.id ? located.location.buildingId : null;
+    const poste = view.sector.connectivity === 'unconnected' ? null : (
+      <span key={`${view.sector.id}:poste`} data-tier="poste" data-id={view.sector.id} data-kind="poste" className="map-label map-label-station map-tier-label">
+        <Zap aria-hidden="true" className="size-3" />
+        {t('map.tier.posteLabel', { name: view.sector.transformer.name, kva: view.sector.transformer.ratingKva, pct: view.sector.transformer.loadPct })}
+      </span>
+    );
+    const buildings = view.buildings
+      .filter((b) => b.id === selectedBuilding || b.id === hoveredBuilding || b.id === incidentId)
+      .map((b) => {
+        const home = b.id === incidentId && located !== null ? snapshot.nodes[located.location.houseId] : undefined;
+        const state = home?.state ?? b.state;
+        const Icon = NODE_STATE_SPEC[state].icon;
+        const label = home === undefined ? b.name : t('map.tier.incidentHome', { name: place(home.name) });
+        return (
+          <button
+            key={b.id}
+            type="button"
+            data-tier="building"
+            data-id={b.id}
+            data-kind="building"
+            data-tone={state}
+            className="map-label map-label-house map-tier-label focus-ring"
+            onClick={() => (home !== undefined ? onOpenHouse(home.id) : choose({ kind: 'building', id: b.id }))}
+            aria-label={`${label}: ${t(`nodeState.${state}`)} · ${t(`conn.${b.connectivity}`)}${home === undefined ? '' : ` · ${t('map.tier.openHome')}`}`}
+          >
+            <span className="map-label-icon" aria-hidden="true">
+              <Icon className="size-3" />
+            </span>
+            <span>{label}</span>
+            <span className="map-label-load">{home === undefined ? t(`conn.${b.connectivity}`) : t(`nodeState.${state}`)}</span>
+          </button>
+        );
+      });
+    return (
+      <>
+        {poste}
+        {buildings}
+      </>
+    );
   };
 
   if (failed) {
@@ -515,12 +541,11 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
     );
   }
 
-  const hoverNode = hover?.hit.nodeId === null || hover === null ? undefined : snapshot.nodes[hover.hit.nodeId];
-  const dimKey = hover !== null && hover.hit.nodeId === null && hover.hit.iso !== null ? GOVERNORATE_KEY_BY_ISO[hover.hit.iso] : undefined;
+  const hoverGovNode = tierHover?.target.kind === 'governorate' ? snapshot.nodes[tierHover.target.id] : undefined;
   const counts = focus.stateCounts;
 
   return (
-    <div className="map-stage" data-level={level} onKeyDown={onKeyDown}>
+    <div className="map-stage" data-tier-level={tier.level}>
       <div ref={viewportRef} className="map-viewport" role="application" aria-label={t('map.aria')} aria-describedby="map-help" tabIndex={0}>
         {!ready && (
           <div className="map-loading" role="status">
@@ -532,150 +557,31 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
         {help}
       </p>
 
-      {/* Labels positioned by the scene each frame. */}
+      {/* Labels positioned and faded by the scene each frame. */}
       <div ref={labelLayerRef} className="map-labels">
-        {regions.map((node) => (
-          <button
-            key={node.id}
-            type="button"
-            data-node={node.id}
-            data-show="country"
-            className="map-label focus-ring"
-            onClick={() => activate(node.id)}
-            aria-label={t('grid.nodeAriaArea', { name: place(node.name), state: t(`nodeState.${node.state}`), count: node.houseCount })}
-          >
-            <span data-tone={node.state} className="map-label-dot" aria-hidden="true" />
-            {place(node.name)}
-          </button>
-        ))}
-        {regions.map((node) =>
-          node.feeder === undefined ? null : (
-            <button
-              key={`${node.id}:station`}
-              type="button"
-              data-node={node.id}
-              data-show="region"
-              data-anchor="station"
-              className="map-label map-label-station focus-ring"
-              tabIndex={-1}
-              onClick={() => activate(node.id)}
-              aria-label={t('map.substationLabel', { name: place(node.feeder.substationName) })}
-            >
-              <Zap aria-hidden="true" className="size-3" />
-              {t('map.substationLabel', { name: place(node.feeder.substationName) })}
-            </button>
-          ),
-        )}
-        {hoods.map((node) => {
-          const Icon = NODE_STATE_SPEC[node.state].icon;
-          const load = node.totalLoadKw === null ? t('common.noData') : t('unit.kwValue', { value: fmt.number(node.totalLoadKw, 0) });
-          return (
-            <button
-              key={node.id}
-              type="button"
-              data-node={node.id}
-              data-show="region"
-              data-tone={node.state}
-              className="map-label map-label-hood focus-ring"
-              onClick={() => activate(node.id)}
-              aria-label={t('map.delegationAria', { name: place(node.name), state: t(`nodeState.${node.state}`), load, count: node.houseCount })}
-            >
-              <span className="map-label-icon" aria-hidden="true">
-                <Icon className="size-3" />
-              </span>
-              <span>{place(node.name)}</span>
-              <span className="map-label-load numeric">{load}</span>
-            </button>
-          );
-        })}
-        {/* Street level: the focused district's transformer hub, then its alerting homes. */}
-        {hoods.map((node) => (
-          <button
-            key={`${node.id}:hub`}
-            type="button"
-            data-node={node.id}
-            data-show="neighborhood"
-            data-anchor="hub"
-            className="map-label map-label-station focus-ring"
-            tabIndex={-1}
-            onClick={() => activate(node.id)}
-            aria-label={place(node.name)}
-          >
-            <Zap aria-hidden="true" className="size-3" />
-            {place(node.name)}
-            {node.transformer === undefined ? null : <span className="map-label-load numeric">{t('unit.kvaValue', { value: node.transformer.ratingKva })}</span>}
-          </button>
-        ))}
-        {streetHouses.map((node) => (
-          <button
-            key={`${node.id}:house`}
-            type="button"
-            data-node={node.id}
-            data-show="neighborhood"
-            data-anchor="house"
-            data-parent={node.parentId ?? undefined}
-            data-tone={node.state}
-            className="map-label map-label-house focus-ring"
-            tabIndex={-1}
-            onClick={() => activate(node.id)}
-            aria-label={`${place(node.name)}: ${t(`nodeState.${node.state}`)}`}
-          >
-            <span className="map-label-dot" aria-hidden="true" />
-            {place(node.name)}
-          </button>
-        ))}
         {tierLabels()}
       </div>
 
       {/* HUD: breadcrumb + level (left), search + view + legend (right). */}
       <div className="map-hud-row">
         <div className="map-hud min-w-0 max-w-full px-2 py-1 sm:max-w-[60%]">
-          {legacy ? <GridBreadcrumbs path={path} onSelect={onFocus} /> : <GridBreadcrumbs path={tierPath} onSelect={(id) => go(truncateTier(tier, Number(id.replace('tier:', '')) as TierLevel))} />}
+          <GridBreadcrumbs path={tierPath} onSelect={(id) => go(truncateTier(tier, Number(id.replace('tier:', '')) as TierLevel))} />
           <ol className="flex items-center gap-1.5 px-2 pb-1 text-xs" aria-label={t('map.levelLabel')}>
-            {legacy
-              ? MAP_LEVELS.map((item, index) => (
-                  <li key={item} className="flex items-center gap-1.5" aria-current={item === level ? 'step' : undefined}>
-                    {index > 0 && <span aria-hidden="true" className="h-px w-3 bg-line-strong" />}
-                    <span className={cn('map-level', item === level && 'is-active')}>{t(`map.level.${item}`)}</span>
-                  </li>
-                ))
-              : TIER_STEPS.map((key, index) => (
-                  <li key={key} className="flex items-center gap-1.5" aria-current={index + 1 === tier.level ? 'step' : undefined}>
-                    {index > 0 && <span aria-hidden="true" className="h-px w-2 bg-line-strong" />}
-                    <span className={cn('map-level', index + 1 === tier.level && 'is-active')}>{t(key)}</span>
-                  </li>
-                ))}
+            {TIER_STEPS.map((key, index) => (
+              <li key={key} className="flex items-center gap-1.5" aria-current={index + 1 === tier.level ? 'step' : undefined}>
+                {index > 0 && <span aria-hidden="true" className="h-px w-2 bg-line-strong" />}
+                <span className={cn('map-level', index + 1 === tier.level && 'is-active')}>{t(key)}</span>
+              </li>
+            ))}
           </ol>
-          {!legacy && (
-            <dl className="map-stats numeric">
-              {tierStats().map((row) => (
-                <div key={row.label}>
-                  <dt>{row.label}</dt>
-                  <dd>{row.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {legacy && focus.level === 'neighborhood' && (
-            <dl className="map-stats numeric" aria-label={t('map.stats.title', { name: place(focus.name) })}>
-              <div>
-                <dt>{t('map.stats.load')}</dt>
-                <dd>{focus.totalLoadKw === null ? t('common.noData') : t('unit.kwValue', { value: fmt.number(focus.totalLoadKw, 1) })}</dd>
+          <dl className="map-stats numeric">
+            {tierStats().map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
               </div>
-              <div>
-                <dt>{t('map.stats.households')}</dt>
-                <dd>{focus.houseCount}</dd>
-              </div>
-              <div>
-                <dt>{t('map.stats.transformer')}</dt>
-                <dd>{focus.totalLoadKw === null || focus.capacityKw === null || focus.capacityKw <= 0 ? t('common.noData') : `${fmt.percent((focus.totalLoadKw / focus.capacityKw) * 100, 0)}${focus.transformer === undefined ? '' : ` · ${t('unit.kvaValue', { value: focus.transformer.ratingKva })}`}`}</dd>
-              </div>
-              <div>
-                <dt>{t('map.stats.solar')}</dt>
-                <dd>{focus.greenGenerationKw === null || focus.totalLoadKw === null || focus.totalLoadKw <= 0 ? t('common.noData') : fmt.percent((focus.greenGenerationKw / focus.totalLoadKw) * 100, 0)}</dd>
-              </div>
-            </dl>
-          )}
+            ))}
+          </dl>
         </div>
         <div className="map-hud-right">
           <div className="relative flex w-full items-start justify-end gap-2 sm:w-auto sm:flex-wrap">
@@ -723,48 +629,58 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
                   {t('map.filterClear')}
                 </button>
               )}
-              <ul className="mt-3 space-y-1.5 border-t border-line pt-3 text-xs text-ink-muted">
-                <li className="flex items-center gap-2">
-                  <span className="map-key map-key-solar" aria-hidden="true" />
-                  {t('map.keySolar')}
-                </li>
-                <li className="flex items-center gap-2">
-                  <span className="map-key map-key-highload" aria-hidden="true" />
-                  {t('map.keyHighLoad')}
-                </li>
-                <li className="flex items-center gap-2">
-                  <span className="map-key map-key-beacon" aria-hidden="true" />
-                  {t('map.keyBeacon')}
-                </li>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{t('map.tier.title')}</p>
+              <ul className="mt-1.5 space-y-1.5 text-xs text-ink-muted">
+                {(['smart_ami', 'legacy_electrified', 'unconnected'] as const).map((status) => (
+                  <li key={status} className="flex items-start gap-2" title={t(`conn.${status}.hint`)}>
+                    <ConnDot status={status} />
+                    <span>
+                      <span className="font-medium text-ink">{t(`conn.${status}`)}</span> — {t(`conn.${status}.hint`)}
+                    </span>
+                  </li>
+                ))}
               </ul>
-              {!legacy && (
-                <>
-                  <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{t('map.tier.title')}</p>
-                  <ul className="mt-1.5 space-y-1.5 text-xs text-ink-muted">
-                    {(['smart_ami', 'legacy_electrified', 'unconnected'] as const).map((status) => (
-                      <li key={status} className="flex items-start gap-2" title={t(`conn.${status}.hint`)}>
-                        <ConnDot status={status} />
-                        <span>
-                          <span className="font-medium text-ink">{t(`conn.${status}`)}</span> — {t(`conn.${status}.hint`)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
               <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{t('map.networkTitle')}</p>
               <ul className="mt-1.5 space-y-1.5 text-xs text-ink-muted">
                 <li className="flex items-center gap-2">
+                  <span className="map-key map-key-regions" aria-hidden="true" />
+                  {t('map.keyRegions')}
+                </li>
+                <li className="flex items-center gap-2">
                   <span className="map-key map-key-hv" aria-hidden="true" />
-                  {legacy ? t('map.keyHv') : t('map.tier.keyBackbone')}
+                  {t('map.tier.keyBackbone')}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="map-key map-key-border" aria-hidden="true" />
+                  {t('map.keyBorder')}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="map-key map-key-yard" aria-hidden="true" />
+                  {t('map.keyPosteSource')}
                 </li>
                 <li className="flex items-center gap-2">
                   <span className="map-key map-key-mv" aria-hidden="true" />
                   {t('map.keyMv')}
                 </li>
                 <li className="flex items-center gap-2">
+                  <span className="map-key map-key-kiosk" aria-hidden="true" />
+                  {t('map.keyPosteMtBt')}
+                </li>
+                <li className="flex items-center gap-2">
                   <span className="map-key map-key-lv" aria-hidden="true" />
                   {t('map.keyLv')}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="map-key map-key-meter" aria-hidden="true" />
+                  {t('map.keyMeter')}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="map-key map-key-solar" aria-hidden="true" />
+                  {t('map.keySolar')}
+                </li>
+                <li className="flex items-center gap-2">
+                  <span className="map-key map-key-beacon" aria-hidden="true" />
+                  {t('map.keyBeacon')}
                 </li>
               </ul>
             </div>
@@ -776,7 +692,7 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
 
       {/* Camera controls. */}
       <div className="map-hud map-controls" role="group" aria-label={t('map.controls')}>
-        {(legacy || tier.level > 1) && (
+        {tier.level > 1 && (
           <button type="button" className="map-ctrl focus-ring" aria-label={t('map.stepOut')} title={t('map.stepOut')} onClick={stepOut}>
             <ArrowLeft aria-hidden="true" className="size-4" />
           </button>
@@ -799,24 +715,15 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
         >
           {flat ? <Box aria-hidden="true" className="size-4" /> : <Square aria-hidden="true" className="size-4" />}
         </button>
-        <button
-          type="button"
-          className="map-ctrl focus-ring"
-          aria-label={t('grid.resetView')}
-          title={t('grid.resetView')}
-          onClick={() => {
-            if (legacy) onCloseHouse();
-            go(TIER_ROOT);
-          }}
-        >
+        <button type="button" className="map-ctrl focus-ring" aria-label={t('grid.resetView')} title={t('grid.resetView')} onClick={() => go(TIER_ROOT)}>
           <Home aria-hidden="true" className="size-4" />
         </button>
       </div>
 
       {/* Honesty note (bottom-left) and source badge (bottom-right). */}
       <div className="map-hud map-note">
-        <p>{legacy ? (level === 'country' ? t('map.noteCountry') : t('map.noteIllustrative')) : tier.level === 1 ? t('map.noteCountry') : tier.level === 5 ? t('map.tier.noteBuildings', { count: secData?.sector.buildingCount ?? 0 }) : t('map.tier.note')}</p>
-        {(legacy ? level === 'neighborhood' : tier.level === 5) && (
+        <p>{tier.level === 1 ? t('map.noteCountry') : tier.level === 5 ? t('map.tier.noteBuildings', { count: secData?.sector.buildingCount ?? 0 }) : t('map.tier.note')}</p>
+        {tier.level === 5 && (
           <p className="mt-1 flex items-center gap-1">
             <Sun aria-hidden="true" className="size-3" />
             {t('map.solarRoof')}
@@ -826,15 +733,10 @@ export function TunisiaGridMap({ snapshot, focus, path, selectedHouseId, onFocus
       </div>
       <p className="map-hud map-badge">{t('map.sourceBadge')}</p>
 
-      {tierHover !== null && hoverEnabled && !legacy && (
-        <TierCard hover={tierHover} snapshot={snapshot} govData={govData} delData={delData} secData={secData} overview={overview} width={size.width} height={size.height} />
+      {tierHover !== null && hoverEnabled && tierHover.target.kind !== 'governorate' && (
+        <TierCard hover={tierHover} govData={govData} delData={delData} secData={secData} overview={overview} located={located} snapshot={snapshot} width={size.width} height={size.height} />
       )}
-      {hover !== null && hoverEnabled && hoverNode !== undefined && (
-        <NodeHoverCard node={hoverNode} snapshot={snapshot} x={hover.x} y={hover.y} width={size.width} height={size.height} />
-      )}
-      {hover !== null && hoverEnabled && hoverNode === undefined && dimKey !== undefined && (
-        <DimCard name={t(dimKey)} x={hover.x} y={hover.y} width={size.width} height={size.height} />
-      )}
+      {tierHover !== null && hoverEnabled && hoverGovNode !== undefined && <NodeHoverCard node={hoverGovNode} snapshot={snapshot} x={tierHover.x} y={tierHover.y} width={size.width} height={size.height} />}
     </div>
   );
 }

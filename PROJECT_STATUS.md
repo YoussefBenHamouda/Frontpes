@@ -283,3 +283,10 @@ Approved plan: Phase 1 Global + Login, Phase 2 Client portal, Phase 3 Supervisor
 - **Map:** new `map/tierGeo.ts` (clipped-Voronoi partition), `map/tierLayer.ts` (L3-L5 layer), micro-inset plateaus on a plinth (ribbons removed), backbone from overview links, tier-strict labels, EN/FR strings (`map.tier.*`, `dispatch.*`, `conn.*`, `building.*`).
 - **Checks:** `verify-geo` 24/24, `typecheck` 0 errors, `build` passes. Browser: National (7 labels), Greater Tunis L2 to L3 to L4 to L5 (28 buildings), Tataouine L3 to L5 (Ksar: 9 buildings with an unconnected lot), Light and Dark.
 - **Limits:** tier-only delegations/sectors are not searchable; the incident deep link uses the legacy street view; delegation, sector and street geometry is illustrative, not real parcels.
+
+## v4 — Grid Map L1/L2/L5 rework and flight engine (2026-12-06, awaiting review)
+- **Deleted:** legacy v1 street view and 3-level distance ladder (`MAP_LEVELS`, `levelForDistance`, `data-node` labels, `onLocate`/`onCloseHouse`/`path` props), unused translation keys and CSS.
+- **New:** `map/cameraFlight.ts` (arc/dolly flights, crossfade phases, re-targeting), `map/streetDiorama.ts` (InstancedMesh L5 diorama with dispose). `gridScene.ts` rewritten (L1 zone tints, hover lift, arched backbone with pulses, border ties; L2 postes sources and feeder arcs; exact perspective framing into the HUD-free rect). `IDataService.locateMeterPoint` (mock + not-implemented stub) for the incident deep link.
+- **Data:** `loadMw` on zone and governorate summaries (simulated). Seeded delegations hosting monitored homes always have a smart-AMI first sector.
+- **Checks:** `verify-geo` 24/24, `typecheck` 0 errors, `build` passes. Browser 1440×900 Light and Dark: L1, L2 Grand Tunis and Sud-Est, L5 El Manar, Hammamet, Remada, Métlaoui deep link, Esc after a header button.
+- **Limits:** neighbouring countries are not drawn (project rule): border ties are pins only. Street layouts remain illustrative.

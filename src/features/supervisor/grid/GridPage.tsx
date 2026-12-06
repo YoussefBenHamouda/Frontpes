@@ -72,14 +72,6 @@ export function GridPage({ navigate, focusParam }: PageProps & { readonly focusP
     setHouseId(result.level === 'house' ? result.nodeId : null);
   };
 
-  /** Incident target → its area becomes the focus and a home opens in the drawer (the camera flies there). */
-  const onLocate = (nodeId: NodeId) => {
-    if (snapshot === undefined) return;
-    const area = areaFor(snapshot, nodeId);
-    if (area !== undefined) setFocusId(area.id);
-    setHouseId(snapshot.nodes[nodeId]?.level === 'house' ? nodeId : null);
-  };
-
   const viewSwitch = (
     <Segmented
       ariaLabel={t('grid.viewMode')}
@@ -114,12 +106,9 @@ export function GridPage({ navigate, focusParam }: PageProps & { readonly focusP
                   <TunisiaGridMap
                     snapshot={snap}
                     focus={focus}
-                    path={pathTo(snap, focus.id)}
                     selectedHouseId={houseId}
                     onFocus={setFocusId}
                     onOpenHouse={setHouseId}
-                    onCloseHouse={() => setHouseId(null)}
-                    onLocate={onLocate}
                     viewSwitch={viewSwitch}
                     search={<GridSearch onSelect={onSearch} />}
                     hoverEnabled={!isMobile}

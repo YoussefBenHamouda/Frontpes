@@ -42,6 +42,7 @@ import type {
   RegionalStatus,
   RequestUpdateInput,
   SectorStreetView,
+  MeterPointLocation,
   ServiceHealth,
   SolarAdvisorEstimate,
   SolarAdvisorInput,
@@ -96,6 +97,8 @@ export interface IDataService {
   getGovernorateDetail(governorateId: NodeId): Promise<GovernorateDetail>;
   getDelegationDetail(delegationId: NodeId): Promise<DelegationDetail>;
   getSectorStreetView(sectorId: NodeId): Promise<SectorStreetView>;
+  /** Resolves a monitored home to its place on the ladder (incident deep links into the street view). */
+  locateMeterPoint(houseId: NodeId): Promise<MeterPointLocation>;
 
   /* Client portal */
   getRegionalStatus(regionId: NodeId): Promise<RegionalStatus>;

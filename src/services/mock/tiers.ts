@@ -20,6 +20,7 @@ import type {
   DispatchRegionSummary,
   DistributionKv,
   GovernorateArchetype,
+  MeterPointLocation,
   GovernorateDetail,
   GovernorateTierSummary,
   NationalOverview,
@@ -366,6 +367,10 @@ const DELEGATIONS: ReadonlyMap<NodeId, readonly DelegationBase[]> = (() => {
         else if (index === total - 2) connectivity = 'legacy_electrified';
         else if (index === 0) connectivity = 'smart_ami';
       }
+      // Seeded delegations host the snapshot's monitored (AMI) homes: never wholly unconnected, and their
+      // first sector is the smart-metered one those homes are located in (see locateMeterPointData).
+      const monitored = entry.hub !== undefined;
+      if (monitored && connectivity === 'unconnected') connectivity = 'legacy_electrified';
       const [lo, hi] = SECTORS_PER_DELEGATION[archetype];
       const sectorCount = intBetween(lo, hi, 'sector-count', entry.id);
       const names = [...SECTOR_POOL[archetype]].sort((a, b) => noise('sector-name', entry.id, a) - noise('sector-name', entry.id, b));
@@ -376,6 +381,7 @@ const DELEGATIONS: ReadonlyMap<NodeId, readonly DelegationBase[]> = (() => {
         let sectorConn: ConnectivityStatus = connectivity;
         if (connectivity === 'smart_ami' && noise('sector-conn', sectorId) < 0.18) sectorConn = 'legacy_electrified';
         if (connectivity === 'legacy_electrified' && noise('sector-conn', sectorId) < 0.15) sectorConn = 'unconnected';
+        if (monitored && s === 0) sectorConn = 'smart_ami';
         const [bLo, bHi] = BUILDINGS_PER_SECTOR[archetype];
         sectorsOut.set(sectorId, {
           id: sectorId,
@@ -434,6 +440,12 @@ function buildStreetView(sector: SectorBase): SectorStreetView {
       }
     }
   }
+  // Entry spine: a cross street joining the ends of the parallel streets; the MT/BT post stands just outside it.
+  const spanNorth = ((layout.streets - 1) / 2) * pitch;
+  const spineEast = -layout.lengthM / 2;
+  if (layout.streets > 1) streets.push({ id: `${sector.id}_spine`, fromM: rotate(spineEast, -spanNorth - layout.streetWidthM / 2, bearing), toM: rotate(spineEast, spanNorth + layout.streetWidthM / 2, bearing), widthM: layout.streetWidthM });
+  const posteNorth = layout.streets % 2 === 1 ? 0 : pitch / 2;
+  const posteM = rotate(spineEast - layout.streetWidthM / 2 - 7, posteNorth, bearing);
   const count = Math.min(sector.buildingCount, slots.length);
   const order = slots.map((_, i) => i).sort((a, b) => noise('slot', sector.id, a) - noise('slot', sector.id, b));
   const occupied = new Set(order.slice(0, count));
@@ -471,7 +483,7 @@ function buildStreetView(sector: SectorBase): SectorStreetView {
     }
     lots.push({ id: lotId, eastM: east, northM: north, widthM: layout.lotWidthM, depthM: layout.lotDepthM, rotationDeg: bearing, buildingId, dropFromM: dropFrom });
   });
-  return { sector: sectorSummary(sector, buildings), archetype, streets, lots, buildings, provenance: 'simulated' };
+  return { sector: sectorSummary(sector, buildings), archetype, posteM, streets, lots, buildings, provenance: 'simulated' };
 }
 
 function sectorSummary(sector: SectorBase, buildings: readonly StreetBuilding[]): SectorSummary {
@@ -537,6 +549,7 @@ function governorateSummary(seed: GovernorateSeed): GovernorateTierSummary {
     dispatchRegionId: DISPATCH_BY_ID[seed.id] ?? 'grand_tunis',
     counts: countsOfDelegations(DELEGATIONS.get(seed.id) ?? []),
     posteSource: posteSourceFor(seed),
+    loadMw: round((DELEGATIONS.get(seed.id) ?? []).reduce((sum, d) => sum + d.sectorIds.reduce((acc, id) => acc + (streetViewOf(id).sector.loadKw ?? 0), 0), 0) / 1000, 1),
   };
 }
 
@@ -548,7 +561,7 @@ export function getNationalOverviewData(): NationalOverview {
   const governorates = GOVERNORATE_SEEDS.map(governorateSummary);
   const dispatchRegions: DispatchRegionSummary[] = DISPATCH_REGION_IDS.map((id) => {
     const members = governorates.filter((g) => g.dispatchRegionId === id);
-    return { id, governorateIds: members.map((g) => g.governorateId), counts: sumCounts(members.map((g) => g.counts)) };
+    return { id, governorateIds: members.map((g) => g.governorateId), counts: sumCounts(members.map((g) => g.counts)), loadMw: round(members.reduce((sum, g) => sum + g.loadMw, 0), 1) };
   });
   const transmission: TransmissionLink[] = LINK_PAIRS.map(([from, to, kv]) => ({ id: `tl_${from}_${to}`, fromGovernorateId: from, toGovernorateId: to, voltageKv: kv }));
   const crossBorder: CrossBorderTie[] = BORDER_TIES.map((tie) => ({ ...tie, id: `xb_${tie.neighbour}_${tie.governorateId}` }));
@@ -611,6 +624,35 @@ export function getSectorStreetViewData(sectorId: NodeId): SectorStreetView | nu
 /** Governorate id that owns a delegation (search / deep links). */
 export function governorateOfDelegation(delegationId: NodeId): NodeId | null {
   return DELEGATION_BY_ID.get(delegationId)?.governorateId ?? null;
+}
+
+/**
+ * Deep link for a monitored home: picks, deterministically, a connected sector of the home's
+ * delegation and a smart-meter building in it to stand in for the home's meter point
+ * (illustrative placement, simulated data). `null` when the delegation is not in the hierarchy.
+ */
+export function locateMeterPointData(houseId: NodeId, delegationId: NodeId): MeterPointLocation | null {
+  const base = DELEGATION_BY_ID.get(delegationId);
+  if (base === undefined || base.sectorIds.length === 0) return null;
+  const views = base.sectorIds.map(streetViewOf);
+  const rank = (view: SectorStreetView) => (view.sector.connectivity === 'smart_ami' ? 0 : view.sector.connectivity === 'legacy_electrified' ? 1 : 2);
+  const best = Math.min(...views.map(rank));
+  const candidates = views.filter((view) => rank(view) === best);
+  const view = candidates[Math.floor(noise('meter-sector', houseId) * candidates.length)] ?? views[0];
+  if (view === undefined) return null;
+  const metered = view.buildings.filter((b) => b.connectivity === 'smart_ami');
+  const pool = metered.length > 0 ? metered : view.buildings.filter((b) => b.connectivity !== 'unconnected');
+  const building = pool[Math.floor(noise('meter-building', houseId) * pool.length)] ?? view.buildings[0];
+  if (building === undefined) return null;
+  return {
+    houseId,
+    dispatchRegionId: DISPATCH_BY_ID[base.governorateId] ?? 'grand_tunis',
+    governorateId: base.governorateId,
+    delegationId,
+    sectorId: view.sector.id,
+    buildingId: building.id,
+    provenance: 'simulated',
+  };
 }
 
 /** Totals for documentation and dev checks. */

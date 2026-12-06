@@ -13,7 +13,6 @@ import type { TranslationKey } from '@/i18n/useT';
 import simplified from '@/data/tunisiaSimplified.json';
 import { GOVERNORATE_KEY_BY_ISO } from './mapMeta';
 
-export { levelForDistance, MAP_LEVELS, type MapLevel } from './mapMeta';
 
 export type LngLat = readonly [number, number];
 export type XZ = readonly [number, number];

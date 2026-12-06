@@ -39,6 +39,7 @@ export function createFutureApiAdapter(config: FutureApiAdapterConfig): IDataSer
     getGovernorateDetail: () => fail('getGovernorateDetail'),
     getDelegationDetail: () => fail('getDelegationDetail'),
     getSectorStreetView: () => fail('getSectorStreetView'),
+    locateMeterPoint: () => fail('locateMeterPoint'),
     getRegionalStatus: () => fail('getRegionalStatus'),
     getClientKpis: () => fail('getClientKpis'),
     getConsumptionSeries: () => fail('getConsumptionSeries'),

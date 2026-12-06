@@ -36,6 +36,31 @@ export interface MapPalette {
   readonly connAmi: string;
   readonly connLegacy: string;
   readonly connOff: string;
+  /** Mediterranean / plinth surround. */
+  readonly sea: string;
+  /** Tonal accent per STEG dispatch region (order of DISPATCH_REGION_IDS). */
+  readonly regions: readonly string[];
+  /** Level 5 street diorama materials. */
+  readonly street5: {
+    readonly asphalt: string;
+    readonly sidewalk: string;
+    readonly curb: string;
+    readonly marking: string;
+    readonly groundUrban: string;
+    readonly groundGarden: string;
+    readonly groundField: string;
+    readonly groundSand: string;
+    readonly wallUrban: string;
+    readonly wallWhite: string;
+    readonly wallEarth: string;
+    readonly wallOchre: string;
+    readonly wallLegacy: string;
+    readonly wallOff: string;
+    readonly accentBlue: string;
+    readonly roofSlate: string;
+    readonly tree: string;
+    readonly palm: string;
+  };
 }
 
 export function readMapPalette(): MapPalette {
@@ -62,6 +87,28 @@ export function readMapPalette(): MapPalette {
     connAmi: token('--map-conn-ami'),
     connLegacy: token('--map-conn-legacy'),
     connOff: token('--map-conn-off'),
+    sea: token('--map-sea'),
+    regions: [1, 2, 3, 4, 5, 6, 7].map((i) => token(`--map-region-${i}`)),
+    street5: {
+      asphalt: token('--map-asphalt'),
+      sidewalk: token('--map-sidewalk'),
+      curb: token('--map-curb'),
+      marking: token('--map-marking'),
+      groundUrban: token('--map-ground-urban'),
+      groundGarden: token('--map-ground-garden'),
+      groundField: token('--map-ground-field'),
+      groundSand: token('--map-ground-sand'),
+      wallUrban: token('--map-wall-urban'),
+      wallWhite: token('--map-wall-white'),
+      wallEarth: token('--map-wall-earth'),
+      wallOchre: token('--map-wall-ochre'),
+      wallLegacy: token('--map-wall-legacy'),
+      wallOff: token('--map-wall-off'),
+      accentBlue: token('--map-accent-blue'),
+      roofSlate: token('--map-roof-slate'),
+      tree: token('--map-tree'),
+      palm: token('--map-palm'),
+    },
   };
 }
 

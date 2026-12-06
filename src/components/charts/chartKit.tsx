@@ -35,7 +35,7 @@ export function tooltipDatum<T>(props: TooltipLikeProps, guard: (value: unknown)
 
 export function ChartTooltipCard({ title, children }: { readonly title: ReactNode; readonly children: ReactNode }) {
   return (
-    <div className="min-w-44 max-w-72 rounded-lg border border-line bg-surface px-3 py-2.5 text-sm shadow-raised">
+    <div className="min-w-44 max-w-72 rounded-xl border border-line-subtle bg-surface-glass px-3 py-2.5 text-sm shadow-raised backdrop-blur-md">
       <p className="mb-1.5 font-semibold text-ink">{title}</p>
       <div className="space-y-1 text-ink-muted">{children}</div>
     </div>

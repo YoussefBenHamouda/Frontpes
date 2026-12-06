@@ -131,17 +131,17 @@ export function GridPage({ navigate, focusParam }: PageProps & { readonly focusP
       <QueryBoundary query={snapshotQuery} loadingLines={10}>
         {(snap) =>
           focus === undefined ? null : (
-            <div className="space-y-4">
+            <div className="space-y-6">
               <GridStatsBar aggregate={aggregate.data} name={focus.level === 'country' ? t('grid.countryName') : focus.name} />
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-                <Card bodyClassName="p-2 sm:p-3" title={<GridBreadcrumbs path={pathTo(snap, focus.id)} onSelect={setFocusId} />} actions={viewSwitch}>
+              <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
+                <Card title={<GridBreadcrumbs path={pathTo(snap, focus.id)} onSelect={setFocusId} />} actions={viewSwitch}>
                   <GridListView focus={focus} snapshot={snap} onDrill={setFocusId} onOpenHouse={setHouseId} />
                   <p className="flex items-center gap-1.5 px-2 pb-1 pt-2 text-xs text-ink-subtle">
                     <List aria-hidden="true" className="size-3.5" />
                     {t('grid.helpList')}
                   </p>
                 </Card>
-                <Card>
+                <Card variant="band" className="self-start">
                   <GridLegend counts={focus.stateCounts} />
                 </Card>
               </div>

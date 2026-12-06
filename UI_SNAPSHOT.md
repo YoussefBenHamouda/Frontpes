@@ -12,7 +12,13 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 **Tokens and surfaces**
 - Light canvas `--canvas` (STEG `#EEE5E9`), white cards, ink `#1B263B`, brand steel blue `#26547C`.
 - Dark mode uses the `.dark` class on `<html>`. Every colour is a CSS variable, and no hex values appear in TSX.
-- `card`: `rounded-xl`, 1px `--line` border, `--shadow-card` (an inset top highlight plus a 1px shadow).
+- **Open-canvas language (Stage 3).** Sections sit directly on the page canvas; structure comes from whitespace, hairline rules and soft tonal bands, never from nested bordered boxes.
+  - `Card` (`ui/Card.tsx`) has three variants. `open` (default): a `section-rule` (1px `--line-subtle` top rule, `pt-5`), header with no border, body with no padding. `band`: a borderless tonal surface (`band`: `rounded-xl`, `--surface` at 62% over the canvas) with `p-4 sm:p-5`. `framed`: the old bordered `card`, reserved for self-contained interactive units.
+  - `MetricStrip` + `Metric`: editorial KPI strips. `metric-strip` = hairlines above and below, `py-[1.125rem]`, every metric carries a thin leading rule and `px-4`, so it wraps cleanly at any width (2 cols mobile, 3–4 on lg).
+  - `row-list` (hairline between rows, no outer box) and `row-hover` (soft `--surface` 70% highlight, `rounded-lg`) for queues, logs and lists.
+  - `band-strong`: an opaque `--surface` plane (Home hero). `card` (bordered, `--shadow-card`) now only frames floating units: menus, popovers, search results, the confirm dialog.
+  - `InlineAlert`: tinted callout with a 2px leading tone rule (`border-l-2`, dashed for Simulated) instead of a full box. Chart tooltips: glass (`bg-surface-glass`, blur, `--line-subtle` border).
+  - Page rhythm: `space-y-8`/`space-y-10` between sections; two-column layouts use `gap-x-10 gap-y-8`.
 - `hairline`: lighter dividers (`--line-subtle`). `surface-glass`: a translucent, blurred HUD panel.
 - `numeric`: tabular figures on every kWh, %, count and time.
 - Status badges (`tone-badge`): a 10–12% tint, a 1px tinted border and high-contrast text, always with an icon (state is never shown by colour alone).
@@ -34,6 +40,7 @@ Stack: React 18 + TypeScript, Vite, Tailwind v4 (CSS-first tokens in `src/index.
 │ main: mx-auto max-w-7xl px-4 sm:px-6 py-6..8                                                │
 └── mobile (<md): fixed bottom tab bar, max-w-lg, items min-h-14, text-[0.7rem] ─────────────┘
 ```
+- Header: `bg-canvas/85` with blur and a `--line-subtle` bottom hairline, so it merges with the page canvas. The mobile tab bar uses a `--line-subtle` top hairline.
 - Nav item: `min-h-10 px-2.5 xl:px-3 rounded-lg` with an icon and label. The active item is `bg-primary-soft text-primary`.
 - 🔔 NotificationsMenu is Client only. It is a popover listing up to 6 requests that STEG has updated, with an unread dot.
 - Avatar menu (`RoleSwitcher`): 2rem portrait avatars (`RoleAvatar`, size sm) for Client, Supervisor and Admin, then "Reset demo data" and "Sign out".
@@ -66,7 +73,7 @@ lg+ (≥1024):  grid [minmax(30rem,38rem) | 1fr], one continuous scene (no divid
 - Panel padding is `1.25rem` on mobile, `2rem 3rem` on sm, and `1.75rem 3.5rem` on lg. On lg screens 900px tall or shorter (the `short:` variant) it becomes `1.25rem` top and bottom.
 - H1 is `text-[2.125rem] sm:text-[2.625rem]` (`short:` 2.25rem) with `leading-[1.06]`. Sections are spaced `mt-8` and `mt-6` (`short:` mt-5 and mt-4).
 - Scene (lg+): the shell owns the background: a left-to-right reading veil (surface 80% → transparent by 66rem) over the stage gradient and glow, plus a slow aurora drift (`::before`, 34s). The panel and stage are transparent and the stage's pointer light is `position: fixed`, so nothing is cut at the column edge. The shell clips overflow.
-- Role card (`login-role`): frosted (surface 84% + 10px blur) on lg; padding `0.875rem 1rem` (`short:` 0.6875rem vertical); a 3rem `RoleAvatar` portrait (`src/components/shell/RoleAvatar.tsx`: lit head-and-shoulders SVG; Client short hair, Supervisor headset, Admin glasses and longer hair; shirt in the role accent) with a small icon badge, a `login-kbd` key hint (hidden below md) and a `role-go` arrow circle.
+- Role card (`login-role`): borderless at rest (`--surface-muted` 70% tint, no shadow); the role-accent border and glow appear only on hover/focus. Frosted (surface 84% + 10px blur) on lg; padding `0.875rem 1rem` (`short:` 0.6875rem vertical); a 3rem `RoleAvatar` portrait (`src/components/shell/RoleAvatar.tsx`: lit head-and-shoulders SVG; Client short hair, Supervisor headset, Admin glasses and longer hair; shirt in the role accent) with a small icon badge, a `login-kbd` key hint (hidden below md) and a `role-go` arrow circle.
 - Interactions:
   - Clicking a card or pressing keys 1–3 signs in.
   - Hover lifts the card and highlights the matching stage layer.
@@ -82,7 +89,7 @@ lg+ (≥1024):  grid [minmax(30rem,38rem) | 1fr], one continuous scene (no divid
 Role: Client (Youssef Trabelsi, `house_03` shown as "House 3", Ariana) · Route: `#/home`
 
 ```
-┌ home-hero card: grid lg:[5fr | 8fr] (stacks on mobile) ─────────────────────────────────────┐
+┌ home-hero band-strong (no border): grid lg:[5fr | 8fr] (stacks on mobile) ─────────────────────────────────────┐
 │ house-stage p-5 sm:p-6, lg:border-r hairline │ [Ariana — Normal] badge      [✓ attention btn] │
 │ EYEBROW greeting · date                      │ ─ hairline ───────────────────────────────────  │
 │ H1 "Welcome back, Youssef" (text-[2rem])     │ "Today so far"         [Measured] [Today|7d|30d]│
@@ -96,7 +103,7 @@ Role: Client (Youssef Trabelsi, `house_03` shown as "House 3", Ariana) · Route:
 └──────────────────────────────────────────────┴─────────────────────────────────────────────────┘
 ┌ grid lg:[2fr | 1fr], gap-6 ─────────────────────────────────────────────────────────────────┐
 │ EYEBROW "At a glance"                                   │ EYEBROW "Assistance"  [Report a problem]│
-│ KPI strip grid-cols-2 lg:4, gap-px on bg-line (rounded-xl) │ card: 3 latest requests          │
+│ KPI MetricStrip grid-cols-2 lg:4 (hairlines)  │ open row-list: 3 latest requests     │
 │ [Today] [Last 7 days] [Last 30 days] [Peak hour today]  │  category · REQ id · relative time│
 │  each: label ↗, value text-[1.375rem], footnote delta   │  status badge  →                  │
 └─────────────────────────────────────────────────────────┴───────────────────────────────────┘
@@ -115,18 +122,18 @@ Role: Client · Route: `#/consumption/{daily|weekly|monthly}`
 
 ```
 ┌ header: H1 "Detailed consumption" + subtitle                       [Timeline | Calendar] ┐
-├ summary strip grid-cols-2 lg:4 (gap-px): total · average/bucket · peak (date, share) · vs previous ┤
+├ MetricStrip grid-cols-2 lg:4 (hairlines): total · average/bucket · peak (date, share) · vs previous ┤
 ├ TIMELINE MODE ────────────────────────────────────────────────────────────────────────────┤
-│ card header: ◩ title + [Measured]                               [Daily|Weekly|Monthly]     │
+│ section-rule header: ◩ title + [Measured]                               [Daily|Weekly|Monthly]     │
 │ legend row: Energy used · Previous period (dashed) · Peak ● · Unusual ◌      [Reset zoom]  │
 │ TimelineChart height 320: Daily = area + peak/unusual dots; Weekly/Monthly = one bar per   │
 │   day on a zero-based scale (peak bar amber, today's running total faint + dashed outline), │
 │   drag-to-zoom (ReferenceArea), Brush h-26 when there are >8 points                         │
 │ footer grid [1fr | 1fr]: "Compare with previous period" Switch | zoom hint                 │
-├ card "Unusual variations": chips (date · kWh · higher/lower than usual) → zoom to point     ┤
+├ open section "Unusual variations": borderless pill chips (date · kWh · higher/lower than usual) → zoom to point     ┤
 │ honesty alert: whole-house only, no appliance breakdown                                     │
 ├ CALENDAR MODE ────────────────────────────────────────────────────────────────────────────┤
-│ card grid lg:[3fr | 1fr], p-5 gap-6                                                        │
+│ open section grid lg:[3fr | 1fr band aside], gap-8                                                       │
 │  DayCalendar: Mon→Sun table, 30 cells h-16: date · kWh (1 decimal) · 3px bar │ aside:       │
 │  heat levels 0–4 spread over COMPLETE days only (min→max); bar = kWh / highest day          │
 │  today = "so far" cell (dashed outline, no fill); hatched = not yet measured;               │
@@ -150,8 +157,8 @@ Role: Client · Route: `#/advisor`
 ```
 ┌ header: EYEBROW · H1 "What could solar do for your home?" · lead      [🎓 Educational estimate] ┐
 ├ grid lg:[7fr | 5fr], gap-6 ───────────────────────────────────────────────────────────────────┤
-│ LEFT card house-stage (lg:sticky top-20)          │ RIGHT                                         │
-│ [Your home today|With solar] [Measured|Estimated]│ ┌ guided setup card ─────────────────────────┐ │
+│ LEFT open house-stage (rounded-2xl, no border)   │ RIGHT                                         │
+│ [Your home today|With solar] [Measured|Estimated]│ ┌ one soft band rail: setup → config+results ─┐ │
 │ (solar only) [Midday|Evening] [Simulated flows][⏸]│ │ 3-step progress bars: 1 Solar array ·      │ │
 │                                                   │ │ 2 Battery · 3 Results                       │ │
 │  Cutaway IsoHouse SVG (viewBox 520×352):          │ │ step 1 (ArrayControls):                     │ │
@@ -166,11 +173,11 @@ Role: Client · Route: `#/advisor`
 │   animated dashed flows: solar→home, →battery,    │ │  [−] slider 0–30 kWh, 1 kWh steps [+]       │ │
 │   →grid, battery→home, grid→home (width = share)  │ │ step 3: results list (all Estimated)        │ │
 │                                                   │ │  production (big), split bar, Your system,  │ │
-│ glass info panel (bottom): flow legend with       │ │  demand, self-consumption, battery, export, │ │
+│ borderless glass info panel (bottom): flow legend with       │ │  demand, self-consumption, battery, export, │ │
 │  kWh/yr, or the selected part's title/body/figure │ │  coverage %, evening use covered %, CO₂     │ │
 │                                                   │ │                        [← Back] [Explore ✓] │ │
 │                                                   │ └─────────────────────────────────────────────┘ │
-│                                                   │ card "Understand the basics": 5 <details> rows │
+│                                                   │ open section "Understand the basics": row-list │
 │                                                   │ assumptions alert (8 bullets)                  │
 └───────────────────────────────────────────────────┴───────────────────────────────────────────────┘
 ```
@@ -194,8 +201,8 @@ Role: Client · Route: `#/assistance` (new request) and `#/assistance/REQ-xxxx` 
 ```
 ┌ header: EYEBROW "Support" · H1 "Technical assistance" · lead       [+ Report a problem]* ┐
 ├ grid lg:[minmax(0,22rem) | 1fr], gap-5, items-start ─────────────────────────────────────┤
-│ LEFT card "My requests" (lg:sticky top-24) │ RIGHT (shown first on mobile)              │
-│ header: title · "1 open · 2 total"         │ A) NEW REQUEST card                          │
+│ LEFT band rail "My requests" (sticky)      │ RIGHT (shown first on mobile)              │
+│ header: title · "1 open · 2 total"         │ A) NEW REQUEST open section                         │
 │ list max-h-[36rem] overflow-y-auto p-2:    │   EYEBROW "New request" · title · lead       │
 │  row: glyph size-9 · category · 1-line     │   category tiles grid-cols-2 sm:3, min-h-14  │
 │  description · status badge · REQ · date   │    (radio: 2rem icon chip + label in a row)  │
@@ -203,7 +210,7 @@ Role: Client · Route: `#/assistance` (new request) and `#/assistance/REQ-xxxx` 
 │  selected = primary-soft bg + border       │   urgency Segmented (Can wait|Normal|Urgent) │
 │                                            │   Description TextArea rows=5 (0/1000)       │
 │                                            │   footer border-t: hint · [Send report]      │
-│                                            │ B) REQUEST DETAIL card                       │
+│                                            │ B) REQUEST DETAIL open section                      │
 │                                            │   (success alert "Report sent" right after)  │
 │                                            │   glyph size-11 · REFERENCE REQ · category   │
 │                                            │   status badge; dl 3 cols: sent · last       │
@@ -234,16 +241,16 @@ Role: Client · Route: `#/report` (read on screen only, no PDF export)
 └────────────────────────────────────────────────────────────────────────────────────────┘
 grid lg:[11.5rem | 1fr], gap-8
 ┌ nav (lg:sticky top-24) ┐┌ sections, space-y-14, each: "01" eyebrow + h2 + lead ──────────┐
-│ 01 Overview  (active)  ││ 01 OVERVIEW card grid sm:[1.4fr|1fr|1fr] with hairline dividers  │
+│ 01 Overview  (active)  ││ 01 OVERVIEW open grid sm:[1.4fr|1fr|1fr] with hairline dividers  │
 │ 02 Consumption evol.   ││    total 344 kWh (text-[3.25rem]) + change badge + previous value │
 │ 03 Understanding pat.  ││    daily average · evening share                                  │
-│ 04 Energy tips         ││ 02 EVOLUTION card: 6-month bar chart h-64 (report month solid,  │
+│ 04 Energy tips         ││ 02 EVOLUTION band: 6-month bar chart h-64 (report month solid,  │
 │    other months faint), zero-based                               │
 │ 05 Next month          ││    dl 3 cols: highest · lowest · six-month average                │
-│ (mobile: horizontal    ││ 03 PATTERNS grid md:2: busiest day card · evening window card     │
+│ (mobile: horizontal    ││ 03 PATTERNS grid md:2: busiest day · evening window (2px left rules, no boxes)     │
 │  scroll chips)         ││    (amber/grey split bar h-3), full-width neighbours card          │
 │                        ││    (two bars, [Estimated])                                         │
-│                        ││ 04 TIPS: list of cards [illustration 4.5rem | text]:              │
+│                        ││ 04 TIPS: open row-list [illustration 4.5rem | text]:              │
 │                        ││    "Tip n of N" · title · body · 2 ruled notes (no fill):          │
 │                        ││    WHY IT MATTERS (grey left rule) | TRY THIS (primary left rule) │
 │                        ││ 05 NEXT MONTH grid md:2: suggested objective (−5%, kWh/day) ·     │
@@ -290,9 +297,9 @@ MAP view — full-bleed: the shell drops its max-width and padding for this rout
 │ ┌ glass bl: honesty note (level-specific) · ☀ solar note (street) · help (lg+) ┐ └──────┘ │
 │ └──────────────────────────────────────────────────────────────────────────────┘ geoBoundaries · Demo data │
 └───────────────────────────────────────────────────────────────────────────────────────────┘
-LIST view (normal page padding): PageHeader (H1 + description + search) · GridStatsBar ·
-  grid lg:[1fr | 17rem]: card with breadcrumb title + [Map|List] + GridListView │ legend card
-HouseDrawer: right slide-over (Drawer): state badge, meter ID, last reading time, active power, voltage, export now,
+LIST view (normal page padding): PageHeader (H1 + description + search) · GridStatsBar (open strip between hairlines) ·
+  grid lg:[1fr | 17rem], gap-x-10: open section with breadcrumb title + [Map|List] + GridListView (row-list, row-hover) │ legend on a band
+HouseDrawer: right slide-over (Drawer; header/footer use `--line-subtle` hairlines, body `py-5`; the imported reading is a dashed 2px left rule, not a box): state badge, meter ID, last reading time, active power, voltage, export now,
   today's energy, imported reading, honesty note; linked incident → [Open incident] (primary, full width)
 ```
 - Semantic zoom runs both ways: wheel/pinch (zoom about the cursor), drag to pan, right/Shift-drag or two-finger twist to rotate and tilt, clicks on governorates, pills, hubs and homes. When the camera settles, the breadcrumb follows it. Breadcrumb, search (24 governorates, 70 delegations, 560 homes), deep links and ⌂ glide the camera (zoom-out-and-in arc). Esc goes up a level; arrow keys and +/− work when the map has focus.
@@ -310,9 +317,9 @@ Route: `#/capacity`
 ```
 ┌ PageHeader (H1 + description)                                                          ┐
 ├ toolbar (no card): [Area Select lg:w-80]                       [24h|7d|30d|1y|10y]      ┤
-├ summary strip: one rounded-xl, gap-px dividers, lg cols [1.4fr|1fr|1fr|1fr]:            ┤
+├ MetricStrip (hairlines, no box), lg cols [1.4fr|1fr|1fr|1fr]:            ┤
 │   PEAK LOAD (lead, text-[2.25rem], time below) · average load · peak solar · max exporting│
-├ card "Load and green energy" + [Measured]/[Simulated]: pill toggles (rounded-full) for  ┤
+├ open section "Load and green energy" + [Measured]/[Simulated]: pill toggles (rounded-full) for  ┤
 │  4 series + capacity-limit legend; chart h-80, left % axis in 25% steps (0–125%),       │
 │  right kW axis same tick count, 100% limit line                                         │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
@@ -322,9 +329,9 @@ Route: `#/capacity`
 Route: `#/incidents`
 ```
 ┌ PageHeader "Incidents & client requests"                                                ┐
-├ count strip grid-cols-2 lg:4, gap-px on bg-line (rounded-xl): awaiting decision · active ┤
+├ count MetricStrip grid-cols-2 lg:4 (hairlines): awaiting decision · active ┤
 │   · critical & active · open client requests (label above, 1.75rem tone-coloured number) │
-├ card p-0: [Active|Awaiting|Closed|All]  priority chips (Low/Med/High/Critical)   [search] ┤
+├ band filter bar: [Active|Awaiting|Closed|All]  priority chips (Low/Med/High/Critical)   [search] ┤
 │   [All sources ▾]; info alert "priorities set by AI"                                     │
 │   list rows (divide-y hairline): priority · status · source · request-status badges;     │
 │   title (font-semibold); "INC · house · place · relative time"; client excerpt;          │
@@ -336,11 +343,11 @@ Route: `#/incidents`
 Route: `#/incidents/INC-xxxx`
 ```
 [← Back to queue]
-┌ header card: badges · H1 title · INC · ⌖ house/place · detected time · [View on grid map] ┐
+┌ open header (no box): badges · H1 title · INC · ⌖ house/place · detected time · [View on grid map] ┐
 ├ amber notice: the AI assessment is a simulated suggestion ─────────────────────────────────┤
 ├ grid lg:[1fr | 22rem], gap-5 ──────────────────────────────────────────────────────────────┤
 │ card "AI assessment" [AI-generated]           │ (sticky column)                            │
-│  [auto|1fr]: confidence gauge 78% · summary   │ card "Supervisor decision": 3 action tiles │
+│  [auto|1fr]: confidence gauge 78% · summary   │ band "Supervisor decision": borderless tiles│
 │  "Why the AI flagged this": 3 factors with    │  h-12+ (Approve · Dispatch inspection ·    │
 │   influence bars                              │  Reject/Override); comment TextArea, flag  │
 │  AI recommendation: left rule (border-l-2     │  Switch, [Cancel] [Confirm]                │
@@ -364,7 +371,7 @@ Route: `#/simulation`
 │  accepted/rejected counts; [Discard] [⬆ Import]            │  sm:2, [⚡ Trigger] danger │
 └────────────────────────────────────────────────────────────┴───────────────────────────┘
 ```
-- Cramped: the preview table scrolls horizontally inside its card on small screens.
+- Cramped: the preview table scrolls horizontally on small screens (no wrapper box; rejected rows use a crimson 2px left rule).
 
 ---
 
@@ -376,7 +383,7 @@ Route: `#/pipeline/{incidentId?}`
 ```
 ┌ PageHeader ─────────────────────────────────────────────────────────────────────────┐
 ├ grid lg:[20rem | 1fr], gap-5 ─────────────────────────────────────────────────────────┤
-│ card "Incidents" (list h-[32rem],  │ card: selected incident run                       │
+│ band rail "Incidents" (h-[32rem], │ open section: selected incident run                      │
 │  scrollable, selectable rows)      │  4 stages grid md:4: Detection → Confidence        │
 │                                    │  Calibration → Evidence → Narrator (step n,        │
 │                                    │  duration, version)                                │
@@ -389,7 +396,7 @@ Route: `#/monitoring`
 ```
 ┌ PageHeader                                    ● live · refreshes every N s (ping dot) ┐
 ├ status alert: all operational / N degraded                                            ┤
-├ 5 service cards grid 1 / sm:2 / xl:3, gap-4 (plain hairline cards):                   ┤
+├ 5 open service sections grid 1 / sm:2 / xl:3, gap-x-10 gap-y-8 (top hairline each):                   ┤
 │   icon tile size-10 · service name · role · Health badge                              │
 │   dl grid-cols-2: p95 latency · uptime                                                 │
 └────────────────────────────────────────────────────────────────────────────────────────┘
@@ -400,7 +407,7 @@ Route: `#/monitoring`
 Route: `#/audit`
 ```
 ┌ PageHeader ─────────────────────────────────────────────────────────────────────────┐
-├ card p-0: [🔍 search] [All roles|Client|Shift Supervisor|System Administrator] [All actions ▾]
+├ band filter bar: [🔍 search] [All roles|Client|Shift Supervisor|System Administrator] [All actions ▾]
 │  "N entries"; table: TIME · ACTOR (name + role) · ACTION · TARGET (Request/Incident id)│
 │  · REASON / COMMENT; rows divided by hairlines                                        │
 └────────────────────────────────────────────────────────────────────────────────────────┘

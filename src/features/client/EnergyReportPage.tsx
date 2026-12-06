@@ -98,7 +98,7 @@ function useActiveSection(): SectionId {
 function ReportSection({ id, index, title, lead, children, aside }: { readonly id: SectionId; readonly index: number; readonly title: string; readonly lead?: string; readonly children: ReactNode; readonly aside?: ReactNode }) {
   return (
     <section id={anchorId(id)} aria-labelledby={`${anchorId(id)}-title`} className="report-section scroll-mt-28">
-      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-3 border-t border-line-subtle pt-5">
         <div className="min-w-0">
           <p className="numeric text-eyebrow uppercase text-ink-subtle">{String(index).padStart(2, '0')}</p>
           <h2 id={`${anchorId(id)}-title`} className="mt-1 text-xl font-semibold tracking-[-0.02em] text-ink sm:text-[1.375rem]">
@@ -272,24 +272,24 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
 
         <div className="min-w-0 space-y-14">
           <ReportSection id="overview" index={1} title={t('report.section.overview')}>
-            <div className="card grid grid-cols-1 gap-6 p-5 sm:grid-cols-[1.4fr_1fr_1fr] sm:gap-0 sm:p-0">
-              <div className="sm:p-6">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-[1.4fr_1fr_1fr] sm:gap-0">
+              <div className="sm:pr-6">
                 <Figure label={t('report.total')} value={report.totalKwh === null ? null : fmt.number(report.totalKwh, 0)} unit={t('unit.kwh')} emphasis note={<ChangeNote changePct={report.changePct} />} />
                 {report.previousMonthKwh !== null && (
                   <p className="numeric mt-2 text-xs text-ink-subtle">{t('report.previousValue', { value: fmt.number(report.previousMonthKwh, 0) })}</p>
                 )}
               </div>
-              <div className="hairline sm:border-l sm:p-6">
+              <div className="hairline sm:border-l sm:px-6">
                 <Figure label={t('report.dailyAverage')} value={report.dailyAverageKwh === null ? null : fmt.number(report.dailyAverageKwh, 1)} unit={t('unit.kwh')} note={t('report.perDay')} />
               </div>
-              <div className="hairline sm:border-l sm:p-6">
+              <div className="hairline sm:border-l sm:px-6">
                 <Figure label={t('report.eveningShare')} value={evening === null ? null : fmt.percent(evening, 0)} note={t('report.eveningShareHint')} />
               </div>
             </div>
           </ReportSection>
 
           <ReportSection id="evolution" index={2} title={t('report.section.evolution')} lead={t('report.evolutionLead')}>
-            <div className="card p-4 sm:p-6">
+            <div className="band p-4 sm:p-6">
               <TrendChart report={report} />
               {extremes !== null && (
                 <dl className="hairline mt-5 grid grid-cols-1 gap-4 border-t pt-5 sm:grid-cols-3">
@@ -312,8 +312,8 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
           </ReportSection>
 
           <ReportSection id="patterns" index={3} title={t('report.section.patterns')} lead={t('report.patternsLead')}>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              <article className="card p-5 sm:p-6">
+            <div className="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-2">
+              <article className="border-l-2 border-line-subtle pl-5">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <CalendarDays aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
                   {t('report.peakDayTitle')}
@@ -334,7 +334,7 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                 )}
               </article>
 
-              <article className="card p-5 sm:p-6">
+              <article className="border-l-2 border-line-subtle pl-5">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <MoonStar aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
                   {t('report.eveningTitle')}
@@ -361,7 +361,7 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                 )}
               </article>
 
-              <article className="card p-5 sm:p-6 md:col-span-2">
+              <article className="border-l-2 border-line-subtle pl-5 md:col-span-2">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                     <Users aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
@@ -396,9 +396,9 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
           </ReportSection>
 
           <ReportSection id="tips" index={4} title={t('report.section.tips')} lead={t('report.tipsDescription')}>
-            <ol className="space-y-4">
+            <ol className="row-list">
               {report.tipIds.map((tip, index) => (
-                <li key={tip} className="card grid grid-cols-1 gap-5 p-5 sm:grid-cols-[auto_minmax(0,1fr)] sm:p-6">
+                <li key={tip} className="grid grid-cols-1 gap-5 py-6 first:pt-0 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-6">
                   <TipIllustration tip={tip} />
                   <div className="min-w-0">
                     <p className="numeric text-xs text-ink-subtle">{t('report.tipNumber', { index: index + 1, total: report.tipIds.length })}</p>
@@ -421,8 +421,8 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
           </ReportSection>
 
           <ReportSection id="next" index={5} title={t('report.section.next')} lead={t('report.nextLead')}>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <article className="report-objective card p-5 sm:p-6">
+            <div className="grid grid-cols-1 gap-x-10 gap-y-8 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <article className="report-objective band p-5 sm:p-6">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <Target aria-hidden="true" className="size-4 text-primary" strokeWidth={1.9} />
                   {t('report.objectiveTitle')}
@@ -446,7 +446,7 @@ function ReportBody({ report, navigate }: { readonly report: MonthlyEnergyReport
                 <p className="mt-4 text-xs text-ink-subtle">{t('report.objectiveNote')}</p>
               </article>
 
-              <article className="card p-5 sm:p-6">
+              <article className="border-l-2 border-line-subtle pl-5">
                 <p className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <ListChecks aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
                   {t('report.planTitle')}

@@ -236,7 +236,7 @@ function CapacityChart({ series, visible }: { readonly series: CapacitySeries; r
 function SummaryCell({ label, icon: Icon, value, unit, hint, lead = false }: { readonly label: string; readonly icon?: LucideIcon; readonly value: string | null; readonly unit?: string; readonly hint?: string; readonly lead?: boolean }) {
   const { t } = useT();
   return (
-    <div className="min-w-0 bg-surface px-5 py-4">
+    <div className="min-w-0">
       <p className="flex items-center gap-1.5 text-[0.8125rem] font-medium text-ink-muted">
         {Icon !== undefined && <Icon aria-hidden="true" className="size-3.5 text-ink-subtle" />}
         {label}
@@ -285,7 +285,7 @@ export function CapacityPage(_props: PageProps) {
   }, [series.data]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader title={t('capacity.title')} description={t('capacity.description')} />
 
       {/* Toolbar: scope and range sit on the page, not in their own card. */}
@@ -309,7 +309,7 @@ export function CapacityPage(_props: PageProps) {
         </div>
       </div>
 
-      <section aria-label={t('capacity.chartTitle')} className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
+      <section aria-label={t('capacity.chartTitle')} className="metric-strip grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))]">
         <SummaryCell
           lead
           label={t('capacity.peakLoad')}

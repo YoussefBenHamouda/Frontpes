@@ -256,6 +256,15 @@ Approved plan: Phase 1 Global + Login, Phase 2 Client portal, Phase 3 Supervisor
 - **Keys (EN/FR):** `map.loading`, `map.legendToggle`, `map.filter(Hint|Clear)`, `map.key(Solar|HighLoad|Beacon)`, `map.sourceBadge`, `grid.(loadClass|pvInstalled|feeder|substation|streetBlock|blockSide|streetSide.0|streetSide.1|activeIncident|clickForDetails|capacityUse|profile)`, `loadClass.*`, `profile.*`; updated `map.noteCountry`, `map.help`, `map.helpMobile`; removed `map.offline`, `grid.nodeAriaHouse`.
 - Checks: national, governorate (Sfax) and street (Ennasr) levels, house hover and click → HouseDrawer, wheel zoom-out back to national with breadcrumb sync, legend filter, light/dark switch and 375px layout in the dev preview. `npm run typecheck` 0 errors; `npm run build` passes.
 
+### Upgrade Stage 3 — App-wide open-canvas (de-boxed) UI (done, awaiting review)
+
+- **Primitives:** new `band`, `band-strong`, `section-rule`, `metric-strip`, `row-list`, `row-hover` utilities in `index.css`. `Card` gains `variant` (`open` default, `band`, `framed`); the unused `KpiTile` is replaced by `MetricStrip` + `Metric`. `InlineAlert` becomes a 2px leading-rule callout; chart tooltips go glass; Drawer hairlines soften.
+- **Pages:** every KPI grid (Home, Consumption, Capacity, Incidents, Advisor) is a hairline metric strip; queues, logs and lists (Incidents, Grid List, Audit, Pipeline, Simulation, Home requests, Advisor concepts) are open row lists; filter bars, rails and the decision panel sit on soft bands. Energy Report, Assistance, Monitoring and Incident detail drop all their boxed panels and nested boxes.
+- **Green Advisor:** split workspace — open `IsoHouse` stage (borderless glass legend) beside one band rail holding the guide, then configuration and results. New Measured-vs-Estimated comparison strip (grid use last 30 days [Measured] · grid use with this design per year [Estimated] · coverage [Estimated]) with an honesty note about the differing periods. New keys: `advisor.compare.(title|gridToday|gridWithDesign|note)` in EN and FR.
+- **Shell/Login:** header blends into the canvas with a subtle hairline; login role tiles are borderless at rest.
+- **Untouched:** `TunisiaGridMap.tsx`, `gridScene.ts` and the `#/grid` full-bleed handling; routes, stores, data flow and all interactions.
+- Checks: Supervisor and Client pages in the dev preview at 1280px; Client pages at 375px in dark mode (no horizontal overflow). `npm run typecheck` 0 errors; `npm run build` passes.
+
 ### Next steps
 
 - Visual review of Stage 2 on a real 60 Hz display (the preview pane throttles frames).

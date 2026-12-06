@@ -6,7 +6,7 @@ import type { PageProps } from '@/App';
 import { useDataQuery } from '@/hooks/useDataQuery';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useT } from '@/i18n/useT';
-import { Card, PageHeader } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/Card';
 import { EmptyState, QueryBoundary } from '@/components/ui/Feedback';
 import { Segmented, Select, TextInput } from '@/components/ui/Form';
 
@@ -38,10 +38,10 @@ export function AuditPage(_props: PageProps) {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader title={t('audit.title')} description={t('audit.description')} />
-      <Card bodyClassName="p-0">
-        <div className="flex flex-col gap-3 border-b border-line-subtle p-4 sm:p-5 lg:flex-row lg:items-center">
+      <section aria-label={t('audit.title')} className="min-w-0">
+        <div className="band flex flex-col gap-3 p-4 sm:p-5 lg:flex-row lg:items-center">
           <div className="relative flex-1">
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
             <TextInput value={query} onChange={setQuery} type="search" ariaLabel={t('audit.search')} placeholder={t('audit.search')} className="pl-9" />
@@ -67,7 +67,7 @@ export function AuditPage(_props: PageProps) {
               <EmptyState icon={ScrollText} title={t('audit.emptyTitle')} description={t('audit.emptyBody')} />
             ) : (
               <>
-                <p className="px-5 pt-3 text-xs text-ink-muted" aria-live="polite">
+                <p className="px-1 pb-1 pt-5 text-xs text-ink-muted" aria-live="polite">
                   {t('audit.count', { count: entries.length })}
                 </p>
                 <div className="hidden overflow-x-auto md:block">
@@ -75,17 +75,17 @@ export function AuditPage(_props: PageProps) {
                     <caption className="sr-only">{t('audit.title')}</caption>
                     <thead>
                       <tr className="border-b border-line-subtle text-xs uppercase tracking-wide text-ink-subtle">
-                        <th scope="col" className="px-5 py-3 font-semibold">{t('audit.col.timestamp')}</th>
+                        <th scope="col" className="px-2 py-3 font-semibold">{t('audit.col.timestamp')}</th>
                         <th scope="col" className="px-3 py-3 font-semibold">{t('audit.col.actor')}</th>
                         <th scope="col" className="px-3 py-3 font-semibold">{t('audit.col.action')}</th>
                         <th scope="col" className="px-3 py-3 font-semibold">{t('audit.col.target')}</th>
-                        <th scope="col" className="px-5 py-3 font-semibold">{t('audit.col.comment')}</th>
+                        <th scope="col" className="px-2 py-3 font-semibold">{t('audit.col.comment')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-line-subtle">
                       {entries.map((entry) => (
-                        <tr key={entry.id} className="align-top hover:bg-surface-muted">
-                          <td className="whitespace-nowrap px-5 py-3 numeric text-ink-muted">
+                        <tr key={entry.id} className="align-top transition-colors hover:bg-surface/70">
+                          <td className="whitespace-nowrap px-2 py-3 numeric text-ink-muted">
                             <time dateTime={entry.timestamp}>{fmt.dateTime(entry.timestamp)}</time>
                           </td>
                           <td className="px-3 py-3">
@@ -96,15 +96,15 @@ export function AuditPage(_props: PageProps) {
                           <td className="whitespace-nowrap px-3 py-3">
                             <Target entry={entry} />
                           </td>
-                          <td className="max-w-md px-5 py-3 text-ink">{entry.comment ?? <span className="text-ink-subtle">—</span>}</td>
+                          <td className="max-w-md px-2 py-3 text-ink">{entry.comment ?? <span className="text-ink-subtle">—</span>}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <ul className="divide-y divide-line-subtle md:hidden">
+                <ul className="row-list md:hidden">
                   {entries.map((entry) => (
-                    <li key={entry.id} className="px-4 py-3.5">
+                    <li key={entry.id} className="px-1 py-3.5">
                       <div className="flex items-start justify-between gap-3">
                         <p className="font-medium text-ink">{t(`auditAction.${entry.action}`)}</p>
                         <time dateTime={entry.timestamp} className="shrink-0 text-xs numeric text-ink-muted">
@@ -117,7 +117,7 @@ export function AuditPage(_props: PageProps) {
                       <p className="mt-1 text-sm">
                         <Target entry={entry} />
                       </p>
-                      {entry.comment !== null && <p className="mt-1.5 break-words rounded-md bg-surface-muted px-2.5 py-2 text-sm text-ink">{entry.comment}</p>}
+                      {entry.comment !== null && <p className="mt-1.5 break-words border-l-2 border-line pl-2.5 text-sm text-ink">{entry.comment}</p>}
                     </li>
                   ))}
                 </ul>
@@ -125,7 +125,7 @@ export function AuditPage(_props: PageProps) {
             )
           }
         </QueryBoundary>
-      </Card>
+      </section>
     </div>
   );
 }

@@ -36,7 +36,7 @@ interface StatProps {
 function Stat({ label, value, unit, footnote, onOpen, openLabel }: StatProps) {
   const { t } = useT();
   return (
-    <button type="button" onClick={onOpen} className="group flex min-w-0 flex-col items-start gap-1.5 bg-surface px-5 py-4 text-left transition-colors hover:bg-surface-hover focus-ring">
+    <button type="button" onClick={onOpen} className="group flex min-w-0 flex-col items-start gap-1.5 rounded-r-lg py-1 text-left transition-colors hover:bg-surface/60 focus-ring">
       <span className="flex w-full items-center justify-between gap-2 text-[0.8125rem] font-medium text-ink-muted">
         {label}
         <ArrowUpRight aria-hidden="true" className="size-3.5 text-ink-subtle opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
@@ -66,7 +66,7 @@ function KpiStrip({ kpis, totals, peakLabel, onOpen }: { readonly kpis: ClientKp
   const { t, fmt } = useT();
   const open = t('home.openInConsumption');
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
+    <div className="metric-strip grid-cols-2 lg:grid-cols-4">
       <Stat
         label={t('client.todayConsumption')}
         value={totals.daily === null ? null : fmt.number(totals.daily, 1)}
@@ -148,10 +148,10 @@ export function ClientHome({ user, navigate }: PageProps) {
   const headerTotal = totals[view];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-10">
       {/* Integrated hero: who and where, the home fed by the grid, and today's measured use. */}
-      <section className="home-hero card grid overflow-hidden lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]" aria-label={t('home.compositionLabel')}>
-        <div className="house-stage relative flex min-w-0 flex-col p-5 sm:p-6 lg:border-r lg:border-line-subtle">
+      <section className="home-hero band-strong grid overflow-hidden lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]" aria-label={t('home.compositionLabel')}>
+        <div className="house-stage relative flex min-w-0 flex-col p-5 sm:p-6">
           <p className="text-eyebrow uppercase text-ink-subtle">
             {t(greetingKey(Date.now()))} · <time dateTime={new Date().toISOString()}>{fmt.date(new Date().toISOString())}</time>
           </p>
@@ -180,7 +180,7 @@ export function ClientHome({ user, navigate }: PageProps) {
           <button
             type="button"
             onClick={() => navigate('advisor')}
-            className="group mt-4 flex items-center justify-between gap-3 rounded-xl border border-line-subtle bg-surface/70 px-3.5 py-3 text-left transition-colors hover:border-line hover:bg-surface focus-ring"
+            className="group mt-4 flex items-center justify-between gap-3 rounded-xl bg-surface/60 px-3.5 py-3 text-left transition-colors hover:bg-surface focus-ring"
           >
             <span className="min-w-0">
               <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
@@ -203,7 +203,7 @@ export function ClientHome({ user, navigate }: PageProps) {
               onClick={() => navigate('assistance')}
               className={cn(
                 'flex min-h-10 items-center gap-2 rounded-lg px-2.5 max-md:min-h-11 py-1.5 text-left text-[0.8125rem] transition-colors hover:bg-surface-hover focus-ring',
-                needsAttention && 'border border-line-subtle',
+                needsAttention && 'bg-surface-muted',
               )}
             >
               {needsAttention ? (
@@ -263,7 +263,7 @@ export function ClientHome({ user, navigate }: PageProps) {
         </div>
       </section>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section aria-labelledby="home-kpis">
           <h2 id="home-kpis" className="mb-3 text-eyebrow uppercase text-ink-subtle">
             {t('home.kpisTitle')}
@@ -280,7 +280,7 @@ export function ClientHome({ user, navigate }: PageProps) {
               {t('client.reportProblem')}
             </Button>
           </div>
-          <div className="rounded-xl border border-line bg-surface p-1.5">
+          <div className="border-t border-line-subtle pt-1">
             {requests.data === undefined ? (
               <LoadingBlock lines={2} className="p-3" />
             ) : recent.length === 0 ? (
@@ -289,7 +289,7 @@ export function ClientHome({ user, navigate }: PageProps) {
                 {t('client.noRequestsYet')}
               </div>
             ) : (
-              <ul>
+              <ul className="row-list">
                 {recent.map((request) => (
                   <RequestRow key={request.id} request={request} onOpen={() => navigate('assistance', request.id)} />
                 ))}

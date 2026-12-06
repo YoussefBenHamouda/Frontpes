@@ -7,7 +7,7 @@ import { useDataQuery } from '@/hooks/useDataQuery';
 import { useT } from '@/i18n/useT';
 import { cn } from '@/lib/cn';
 import { IncidentStatusBadge, PriorityBadge, RequestStatusBadge } from '@/components/ui/Badges';
-import { Card, PageHeader } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/Card';
 import { EmptyState, InlineAlert, QueryBoundary } from '@/components/ui/Feedback';
 import { Segmented, Select, TextInput } from '@/components/ui/Form';
 import { PRIORITY_RANK, PRIORITY_SPEC } from '@/components/ui/tones';
@@ -33,7 +33,7 @@ function IncidentRow({ incident, request, onOpen }: { readonly incident: Inciden
   const { t, loc, fmt, place } = useT();
   return (
     <li>
-      <button type="button" onClick={onOpen} className="flex w-full items-start gap-3 px-4 py-4 text-left transition-colors hover:bg-surface-muted focus-ring sm:px-5">
+      <button type="button" onClick={onOpen} className="row-hover flex w-full items-start gap-3 px-2 py-4 text-left focus-ring sm:px-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <PriorityBadge priority={incident.ai.priority} />
@@ -131,10 +131,10 @@ export function IncidentsPage({ navigate }: PageProps) {
     });
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-8">
       <PageHeader title={t('incidents.title')} description={t('incidents.description')} />
 
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
+      <dl className="metric-strip grid-cols-2 lg:grid-cols-4">
         {(
           [
             ['incidents.countAwaiting', counts.awaiting, 'ai_anomaly'],
@@ -143,7 +143,7 @@ export function IncidentsPage({ navigate }: PageProps) {
             ['incidents.countOpenRequests', counts.requests, 'under_investigation'],
           ] as const
         ).map(([key, value, tone]) => (
-          <div key={key} className="flex flex-col gap-1 bg-surface px-5 py-4">
+          <div key={key} className="flex flex-col gap-1.5">
             <dt className="text-sm text-ink-muted">{t(key)}</dt>
             <dd data-tone={tone} className="tone-text text-[1.75rem] font-semibold leading-none numeric">
               {value}
@@ -152,8 +152,8 @@ export function IncidentsPage({ navigate }: PageProps) {
         ))}
       </dl>
 
-      <Card bodyClassName="p-0">
-        <div className="flex flex-col gap-3 border-b border-line-subtle p-4 sm:p-5">
+      <section aria-label={t('incidents.title')} className="min-w-0">
+        <div className="band flex flex-col gap-3 p-4 sm:p-5">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <Segmented
               ariaLabel={t('incidents.statusFilter')}
@@ -208,7 +208,7 @@ export function IncidentsPage({ navigate }: PageProps) {
             filtered.length === 0 ? (
               <EmptyState icon={ClipboardList} title={t('incidents.emptyTitle')} description={t('incidents.emptyBody')} />
             ) : (
-              <ul className="divide-y divide-line-subtle" aria-label={t('incidents.listAria', { count: filtered.length })}>
+              <ul className="row-list mt-2" aria-label={t('incidents.listAria', { count: filtered.length })}>
                 {filtered.map((incident) => (
                   <IncidentRow
                     key={incident.id}
@@ -221,7 +221,7 @@ export function IncidentsPage({ navigate }: PageProps) {
             )
           }
         </QueryBoundary>
-      </Card>
+      </section>
     </div>
   );
 }

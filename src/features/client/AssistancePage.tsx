@@ -185,8 +185,8 @@ function RequestDetail({ request, justSent }: { readonly request: ClientRequest;
   const { t, fmt } = useT();
   const Icon = CATEGORY_ICON[request.category];
   return (
-    <article className="card overflow-hidden" aria-labelledby="request-detail-title">
-      <header className="hairline border-b px-5 py-5 sm:px-6">
+    <article className="section-rule" aria-labelledby="request-detail-title">
+      <header className="hairline border-b pb-5">
         {justSent && (
           <InlineAlert tone="normal" icon={CircleCheck} className="mb-4">
             <p className="font-semibold">{t('assistance.sentTitle')}</p>
@@ -222,7 +222,7 @@ function RequestDetail({ request, justSent }: { readonly request: ClientRequest;
           </div>
         </dl>
       </header>
-      <div className="px-5 py-5 sm:px-6">
+      <div className="py-5">
         <h3 className="text-eyebrow uppercase text-ink-subtle">{t('assistance.yourDescription')}</h3>
         <p className="mt-2 whitespace-pre-line break-words border-l-2 border-line pl-3 text-sm leading-relaxed text-ink">{request.description}</p>
         <h3 className="mt-6 mb-4 text-eyebrow uppercase text-ink-subtle">{t('assistance.progress')}</h3>
@@ -264,15 +264,15 @@ function NewRequestForm({ userId, onCreated }: { readonly userId: PageProps['use
   };
 
   return (
-    <section className="card" aria-labelledby="new-request-title">
-      <header className="hairline border-b px-5 py-5 sm:px-6">
+    <section className="section-rule" aria-labelledby="new-request-title">
+      <header className="pb-2">
         <p className="text-eyebrow uppercase text-ink-subtle">{t('assistance.newEyebrow')}</p>
         <h2 id="new-request-title" className="mt-0.5 text-lg font-semibold tracking-[-0.015em] text-ink">
           {t('assistance.formTitle')}
         </h2>
         <p className="mt-1 text-sm text-ink-muted">{t('assistance.formLead')}</p>
       </header>
-      <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-6 px-5 py-5 sm:px-6">
+      <form onSubmit={(event) => void onSubmit(event)} noValidate className="space-y-6 py-5">
         <fieldset>
           <legend className="mb-2.5 text-sm font-medium text-ink">
             {t('assistance.category')}
@@ -332,7 +332,7 @@ function NewRequestForm({ userId, onCreated }: { readonly userId: PageProps['use
           )}
         </Field>
         {submit.error !== null && <InlineAlert tone="confirmed_fault">{t('assistance.submitFailed')}</InlineAlert>}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-subtle pt-5">
           <p className="text-xs text-ink-muted">{t('assistance.afterSubmit')}</p>
           <Button type="submit" variant="primary" icon={Send} loading={submit.pending}>
             {t('assistance.submit')}
@@ -373,9 +373,9 @@ export function AssistancePage({ user, navigate, requestParam }: PageProps & { r
           const selected = requestParam === null ? null : (list.find((request) => request.id === requestParam) ?? null);
           const open = list.filter((request) => request.status !== 'resolved').length;
           return (
-            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-              <section className="card order-2 lg:order-1 lg:sticky lg:top-24" aria-labelledby="my-requests-title">
-                <header className="hairline flex items-center justify-between gap-2 border-b px-4 py-3.5">
+            <div className="grid grid-cols-1 items-start gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+              <section className="band order-2 lg:order-1 lg:sticky lg:top-24" aria-labelledby="my-requests-title">
+                <header className="flex items-center justify-between gap-2 px-4 pb-1 pt-4">
                   <h2 id="my-requests-title" className="text-[0.9375rem] font-semibold text-ink">{t('assistance.myRequests')}</h2>
                   <span className="numeric text-xs text-ink-subtle">{t('assistance.openCount', { open, total: list.length })}</span>
                 </header>

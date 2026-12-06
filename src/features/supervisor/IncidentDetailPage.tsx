@@ -144,7 +144,7 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
       <QueryBoundary query={incident} loadingLines={10}>
         {(data) => (
           <>
-            <header className="card p-5">
+            <header className="pb-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <PriorityBadge priority={data.ai.priority} />
                 <IncidentStatusBadge status={data.status} />
@@ -174,12 +174,12 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
               {t('incident.separationNote')}
             </InlineAlert>
 
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
-              <div className="min-w-0 space-y-5">
+            <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+              <div className="min-w-0 space-y-8">
                 <AiAssessmentCard incident={data} />
                 <SimilarCases incident={data} />
               </div>
-              <div className="space-y-5 lg:sticky lg:top-24 lg:self-start">
+              <div className="space-y-8 lg:sticky lg:top-24 lg:self-start">
                 <DecisionBar incident={data} actor={user.id} />
                 {request !== undefined && (
                   <Card
@@ -191,7 +191,7 @@ export function IncidentDetailPage({ user, navigate, incidentId }: PageProps & {
                     <p className="mt-0.5 text-xs text-ink-muted">
                       {request.id} · {t('incident.clientUrgency', { value: t(`urgency.${request.reportedUrgency}`) })}
                     </p>
-                    <p className="mt-2 whitespace-pre-line break-words rounded-lg bg-surface-muted p-3 text-sm text-ink">{request.description}</p>
+                    <p className="mt-2 whitespace-pre-line break-words border-l-2 border-line pl-3 text-sm text-ink">{request.description}</p>
                     <RequestReplyPanel request={request} actor={user.id} />
                   </Card>
                 )}

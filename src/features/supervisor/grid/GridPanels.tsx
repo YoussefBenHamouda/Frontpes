@@ -88,7 +88,7 @@ export function GridStatsBar({ aggregate, name }: { readonly aggregate: AreaAggr
     { icon: ClipboardList, label: t('grid.stats.openIncidents'), value: aggregate === undefined ? '—' : fmt.number(aggregate.openIncidents, 0) },
   ];
   return (
-    <section aria-label={t('grid.stats.aria', { name })} className="card px-4 py-3">
+    <section aria-label={t('grid.stats.aria', { name })} className="border-y border-line-subtle py-3.5">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
           {items.map((item) => {
@@ -124,13 +124,13 @@ export function GridListView({
   const { t, fmt, place } = useT();
   const children = focus.childIds.map((id) => snapshot.nodes[id]).filter((node): node is GridNode => node !== undefined);
   return (
-    <ul className="divide-y divide-line-subtle" aria-label={t('grid.listAria')}>
+    <ul className="row-list" aria-label={t('grid.listAria')}>
       {children.map((node) => (
         <li key={node.id}>
           <button
             type="button"
             onClick={() => (node.level === 'house' ? onOpenHouse(node.id) : onDrill(node.id))}
-            className="flex min-h-14 w-full items-center gap-3 px-2 py-3 text-left transition-colors hover:bg-surface-muted focus-ring"
+            className="row-hover flex min-h-14 w-full items-center gap-3 px-2 py-3 text-left focus-ring"
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate font-semibold text-ink">{place(node.name)}</span>

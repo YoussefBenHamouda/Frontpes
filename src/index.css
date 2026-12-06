@@ -796,6 +796,59 @@
   box-shadow: var(--shadow-card);
 }
 
+/* ---- Open-canvas language (Stage 3) -------------------------------------
+   Sections sit directly on the page canvas. Structure comes from whitespace,
+   hairline rules and soft tonal bands, never from nested bordered boxes.
+   Reserve `card` for floating or self-contained interactive units
+   (menus, dialogs, popovers). */
+
+/* Soft borderless tonal band (control rails, chart beds, callouts). */
+@utility band {
+  border-radius: var(--radius-xl);
+  background-color: color-mix(in oklab, var(--surface) 62%, transparent);
+}
+
+/* Deeper band for a stage/focus area (e.g. the Advisor house stage). */
+@utility band-strong {
+  border-radius: var(--radius-xl);
+  background-color: var(--surface);
+}
+
+/* Open section: a hairline rule above, content flows on the canvas. */
+@utility section-rule {
+  border-top: 1px solid var(--line-subtle);
+  padding-top: 1.25rem;
+}
+
+/* Editorial metric strip: hairlines above and below; every metric carries a
+   thin leading rule, so wrapping at any breakpoint never breaks the grid. */
+@utility metric-strip {
+  display: grid;
+  row-gap: 1.25rem;
+  column-gap: 0;
+  border-block: 1px solid var(--line-subtle);
+  padding-block: 1.125rem;
+  & > * {
+    min-width: 0;
+    border-inline-start: 1px solid var(--line-subtle);
+    padding-inline: 1rem;
+  }
+}
+
+/* Open row list: hairline separators, soft hover highlight, no outer box. */
+@utility row-list {
+  & > * + * {
+    border-top: 1px solid var(--line-subtle);
+  }
+}
+@utility row-hover {
+  border-radius: var(--radius-lg);
+  transition: background-color 160ms var(--ease-fluid);
+  &:hover {
+    background-color: color-mix(in oklab, var(--surface) 70%, transparent);
+  }
+}
+
 /* Floating translucent HUD surface (map controls, sticky toolbars). */
 @utility surface-glass {
   border: 1px solid var(--line);
@@ -1000,12 +1053,12 @@
     min-height: 4.75rem;
     align-items: center;
     gap: 1rem;
-    border: 1px solid var(--line);
+    border: 1px solid transparent;
     border-radius: 1rem;
-    background-color: var(--surface);
+    background-color: color-mix(in oklab, var(--surface-muted) 70%, transparent);
     padding: 0.875rem 1rem;
     text-align: left;
-    box-shadow: inset 0 1px 0 var(--edge-highlight), 0 1px 2px var(--shadow-tint-1);
+    box-shadow: none;
     transition:
       transform 260ms var(--ease-fluid),
       box-shadow 260ms var(--ease-fluid),
@@ -1732,12 +1785,12 @@
   .request-row.is-selected .request-glyph { background-color: var(--surface); color: var(--primary); }
 
   .category-tile {
-    border: 1px solid var(--line);
-    background-color: var(--surface);
+    border: 1px solid transparent;
+    background-color: color-mix(in oklab, var(--surface) 62%, transparent);
     color: var(--ink-muted);
     transition: border-color 160ms var(--ease-fluid), background-color 160ms var(--ease-fluid), color 160ms var(--ease-fluid), transform 160ms var(--ease-fluid);
   }
-  .category-tile:hover { border-color: var(--line-strong); color: var(--ink); transform: translateY(-1px); }
+  .category-tile:hover { background-color: var(--surface); color: var(--ink); transform: translateY(-1px); }
   .category-tile.is-checked { border-color: var(--primary); background-color: var(--primary-soft); color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
   .category-tile.is-checked span { color: var(--ink); }
   .category-icon {
@@ -1802,7 +1855,7 @@
   .report-nav-link.is-active { background-color: var(--surface); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
   .report-nav-link.is-active span:first-child { color: var(--primary); }
   .report-evening-fill { background-color: var(--st-anomaly-fill); }
-  .report-objective { background: linear-gradient(160deg, var(--primary-soft) 0%, var(--surface) 70%); }
+  .report-objective { background: linear-gradient(160deg, var(--primary-soft) 0%, color-mix(in oklab, var(--surface) 62%, transparent) 75%); }
 
   .tip-art {
     position: relative;

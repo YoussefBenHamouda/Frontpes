@@ -8,6 +8,7 @@ import { useT } from '@/i18n/useT';
 import { cn } from '@/lib/cn';
 import { ProvenanceBadge, ToneBadge } from '@/components/ui/Badges';
 import { Button, IconButton } from '@/components/ui/Button';
+import { Metric } from '@/components/ui/Card';
 import { EmptyState, InlineAlert, LoadingBlock } from '@/components/ui/Feedback';
 import { Segmented, Switch } from '@/components/ui/Form';
 import { HOUSE_COMPONENTS, IsoHouse, type FlowWeights, type HouseComponent, type HouseFlow } from './house/IsoHouse';
@@ -376,12 +377,12 @@ const CONCEPTS = ['capacity', 'production', 'selfConsumption', 'storage', 'expor
 function Concepts() {
   const { t } = useT();
   return (
-    <section aria-labelledby="concepts-title" className="rounded-xl border border-line bg-surface">
-      <h2 id="concepts-title" className="flex items-center gap-2 px-5 pb-1 pt-4 text-sm font-semibold text-ink">
+    <section aria-labelledby="concepts-title" className="section-rule">
+      <h2 id="concepts-title" className="flex items-center gap-2 pb-1 text-sm font-semibold text-ink">
         <GraduationCap aria-hidden="true" className="size-4 text-ink-subtle" />
         {t('advisor.concepts.title')}
       </h2>
-      <div className="divide-y divide-line-subtle px-5 pb-2">
+      <div className="row-list">
         {CONCEPTS.map((concept) => (
           <details key={concept} className="group py-1">
             <summary className="flex min-h-11 list-none items-center justify-between gap-3 text-[0.8125rem] font-medium text-ink focus-ring [&::-webkit-details-marker]:hidden">
@@ -443,7 +444,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
   const steps = [t('advisor.step.capacity'), t('advisor.step.battery'), t('advisor.step.results')];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 max-w-2xl">
           <p className="text-eyebrow uppercase text-ink-subtle">{t('nav.advisor')}</p>
@@ -455,9 +456,36 @@ export function GreenAdvisorPage({ user }: PageProps) {
         </ToneBadge>
       </header>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <section aria-labelledby="compare-title">
+        <h2 id="compare-title" className="mb-3 text-eyebrow uppercase text-ink-subtle">
+          {t('advisor.compare.title')}
+        </h2>
+        <div className="metric-strip grid-cols-1 sm:grid-cols-3">
+          <Metric
+            label={t('advisor.compare.gridToday')}
+            badge={<ProvenanceBadge provenance="measured" />}
+            value={measured.data?.totalKwh === undefined || measured.data.totalKwh === null ? '—' : fmt.number(measured.data.totalKwh, 1)}
+            unit={t('unit.kwh')}
+          />
+          <Metric
+            label={t('advisor.compare.gridWithDesign')}
+            badge={<ProvenanceBadge provenance="estimated" />}
+            value={balance === null ? '—' : fmt.number(balance.imported, 0)}
+            unit={t('unit.kwhPerYear')}
+          />
+          <Metric
+            label={t('advisor.result.coverage')}
+            badge={<ProvenanceBadge provenance="estimated" />}
+            value={balance === null ? '—' : fmt.percent(balance.coveragePct, 0)}
+            hint={t('advisor.result.coverageHint')}
+          />
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-ink-subtle">{t('advisor.compare.note')}</p>
+      </section>
+
+      <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         {/* Left: the house is the centrepiece. */}
-        <section aria-label={t('advisor.houseRegion')} className="card house-stage self-start overflow-hidden lg:sticky lg:top-20">
+        <section aria-label={t('advisor.houseRegion')} className="house-stage self-start overflow-hidden rounded-2xl lg:sticky lg:top-20">
           <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-5">
             <Segmented
               ariaLabel={t('advisor.mode.label')}
@@ -503,7 +531,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
             />
           </div>
 
-          <div className="surface-glass relative z-10 mx-3 mb-3 rounded-xl px-4 py-3.5 sm:mx-4 sm:mb-4">
+          <div className="relative z-10 mx-3 mb-3 rounded-xl bg-surface-glass px-4 py-3.5 backdrop-blur-md sm:mx-4 sm:mb-4">
             {part !== null ? (
               <PartDetail part={part} estimate={solarView ? estimate : null} balance={solarView ? balance : null} />
             ) : !solarView ? (
@@ -555,9 +583,10 @@ export function GreenAdvisorPage({ user }: PageProps) {
         </section>
 
         {/* Right: guided setup, then full configuration + results. */}
-        <div className="min-w-0 space-y-6">
+        <div className="min-w-0 space-y-8">
+          <div className="band p-5 sm:p-6">
           {!setupDone ? (
-            <section aria-labelledby="setup-title" className="card p-5 sm:p-6">
+            <section aria-labelledby="setup-title">
               <ol className="mb-5 flex items-center gap-2" aria-label={t('advisor.stepsLabel')}>
                 {steps.map((label, index) => (
                   <li key={label} className="flex min-w-0 flex-1 flex-col gap-1.5" aria-current={index === step ? 'step' : undefined}>
@@ -620,7 +649,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
             </section>
           ) : (
             <>
-              <section aria-labelledby="config-title" className="card p-5 sm:p-6">
+              <section aria-labelledby="config-title">
                 <div className="mb-4 flex items-center justify-between gap-2">
                   <h2 id="config-title" className="flex items-center gap-2 text-[0.9375rem] font-semibold text-ink">
                     <BatteryCharging aria-hidden="true" className="size-4 text-ink-subtle" />
@@ -644,7 +673,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
                   <BatteryControls enabled={batteryEnabled} size={batteryKwh} onEnabled={setBatteryEnabled} onSize={setBatteryKwh} />
                 </div>
               </section>
-              <section aria-labelledby="results-title" className="card p-5 sm:p-6">
+              <section aria-labelledby="results-title" className="mt-6 border-t border-line-subtle pt-6">
                 <h2 id="results-title" className="sr-only">
                   {t('advisor.step.resultsTitle')}
                 </h2>
@@ -652,6 +681,7 @@ export function GreenAdvisorPage({ user }: PageProps) {
               </section>
             </>
           )}
+          </div>
 
           <Concepts />
 

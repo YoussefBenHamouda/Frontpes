@@ -32,7 +32,7 @@ function previousWeek(weekly: ConsumptionSeries, monthly: ConsumptionSeries | un
 
 function SummaryCell({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
-    <div className="min-w-0 bg-surface px-5 py-4">
+    <div className="min-w-0">
       <p className="text-[0.8125rem] font-medium text-ink-muted">{label}</p>
       <div className="mt-1.5">{children}</div>
     </div>
@@ -114,8 +114,8 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
                   ? t('consumption.peakHourAt', { time: fmt.hour(data.peak.start) })
                   : t('consumption.peakDayOn', { date: fmt.date(data.peak.start) });
             return (
-              <div className="space-y-6">
-                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line lg:grid-cols-4">
+              <div className="space-y-10">
+                <div className="metric-strip grid-cols-2 lg:grid-cols-4">
                   <SummaryCell label={t(`consumption.total.${view}`)}>
                     <Figure value={data.totalKwh === null ? null : fmt.number(data.totalKwh, 1)} unit={t('unit.kwh')} />
                   </SummaryCell>
@@ -142,8 +142,8 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
                   </SummaryCell>
                 </div>
 
-                <section className="card overflow-hidden" aria-labelledby="timeline-title">
-                  <div className="hairline flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
+                <section className="section-rule" aria-labelledby="timeline-title">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <ChartArea aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
                       <h2 id="timeline-title" className="text-[0.9375rem] font-semibold text-ink">
@@ -158,7 +158,7 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
                       options={CONSUMPTION_VIEWS.map((value) => ({ value, label: t(`consumption.view.${value}`) }))}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-muted">
                       <span className="font-medium text-ink-subtle">{t('consumption.unitLabel')}</span>
                       <span className="flex items-center gap-1.5">
@@ -190,10 +190,10 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
                       )}
                     </div>
                   </div>
-                  <div className="px-3 pb-2 pt-3 sm:px-4">
+                  <div className="-mx-1 pb-2 pt-3">
                     <TimelineChart series={data} previous={comparisonAvailable && compare ? previous : null} height={320} range={range} onRangeChange={setRange} />
                   </div>
-                  <div className="hairline grid gap-4 border-t px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                  <div className="hairline grid gap-4 border-t pt-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                     <div>
                       <Switch
                         checked={comparisonAvailable && compare}
@@ -210,7 +210,7 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
                 </section>
 
                 {unusual.length > 0 && (
-                  <section aria-labelledby="unusual-title" className="rounded-xl border border-line bg-surface p-5">
+                  <section aria-labelledby="unusual-title" className="section-rule">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h2 id="unusual-title" className="flex items-center gap-2 text-sm font-semibold text-ink">
                         <TrendingUp aria-hidden="true" className="size-4 text-ink-subtle" />
@@ -230,7 +230,7 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
                                   : null,
                               )
                             }
-                            className="flex min-h-9 items-center gap-2 rounded-lg border border-line px-3 text-[0.8125rem] text-ink transition-colors hover:bg-surface-hover focus-ring"
+                            className="flex min-h-9 items-center gap-2 rounded-full bg-surface/70 px-3 text-[0.8125rem] text-ink transition-colors hover:bg-surface focus-ring max-md:min-h-11"
                           >
                             <span className="numeric font-medium">{data.bucket === 'hour' ? fmt.hour(datum.start) : fmt.dayMonth(datum.start)}</span>
                             <span className="numeric text-ink-muted">{datum.kwh === null ? '' : t('unit.kwhValue', { value: fmt.number(datum.kwh, 2) })}</span>
@@ -251,9 +251,9 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
           }}
         </QueryBoundary>
       ) : (
-        <div className="space-y-6">
-          <section className="card overflow-hidden" aria-labelledby="calendar-title">
-            <div className="hairline flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3.5">
+        <div className="space-y-10">
+          <section className="section-rule" aria-labelledby="calendar-title">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <CalendarDays aria-hidden="true" className="size-4 text-ink-subtle" strokeWidth={1.75} />
                 <h2 id="calendar-title" className="text-[0.9375rem] font-semibold text-ink">
@@ -263,13 +263,13 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
               </div>
               <HeatLegend />
             </div>
-            <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
+            <div className="grid gap-8 pt-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
               {monthly.data === undefined ? (
                 <LoadingBlock lines={6} />
               ) : (
                 <DayCalendar series={monthly.data} selected={selectedDay} onSelect={setSelectedDay} />
               )}
-              <aside className="rounded-xl bg-surface-muted p-4" aria-live="polite">
+              <aside className="band self-start p-4 sm:p-5" aria-live="polite">
                 {(() => {
                   const point = monthly.data?.points.find((candidate) => candidate.start === selectedDay);
                   if (point === undefined || monthly.data === undefined) {
@@ -319,7 +319,7 @@ export function ConsumptionPage({ user, viewParam }: PageProps & { readonly view
             </div>
           </section>
 
-          <section className="card p-5" aria-labelledby="hours-title">
+          <section className="section-rule" aria-labelledby="hours-title">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 id="hours-title" className="text-[0.9375rem] font-semibold text-ink">
                 {t('heatmap.hoursTitle')}

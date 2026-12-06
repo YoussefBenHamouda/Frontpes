@@ -63,7 +63,7 @@ export function DecisionBar({ incident, actor }: { readonly incident: Incident; 
   };
 
   return (
-    <Card title={t('decision.title')} icon={UserCheck} description={t('decision.subtitle')}>
+    <Card variant="band" title={t('decision.title')} icon={UserCheck} description={t('decision.subtitle')}>
       {actions.length === 0 ? (
         <InlineAlert tone="normal" icon={CircleCheck}>
           {t('decision.closed')}
@@ -88,7 +88,7 @@ export function DecisionBar({ incident, actor }: { readonly incident: Incident; 
                   }}
                   className={cn(
                     'flex min-h-12 items-start gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors focus-ring',
-                    active ? 'border-primary bg-primary-soft' : 'border-line hover:border-line-strong hover:bg-surface-muted',
+                    active ? 'border-primary bg-primary-soft' : 'border-transparent hover:bg-surface',
                   )}
                 >
                   <Icon aria-hidden="true" className={cn('mt-0.5 size-5 shrink-0', active ? 'text-primary' : 'text-ink-muted')} />
@@ -123,7 +123,7 @@ export function DecisionBar({ incident, actor }: { readonly incident: Incident; 
                 )}
               </Field>
               {selected === 'reject_override' && (
-                <div className="rounded-xl border border-line p-3">
+                <div className="border-t border-line-subtle pt-3">
                   <Switch checked={flagPriority} onChange={setFlagPriority} label={t('decision.flagPriority')} description={t('decision.flagPriorityHint')} />
                   {flagPriority && (
                     <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-warning-ink">

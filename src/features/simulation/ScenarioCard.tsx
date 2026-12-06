@@ -44,7 +44,7 @@ export function ScenarioCard({
                 )}
               </Field>
               {scenario !== undefined && (
-                <div className="rounded-xl border border-line bg-surface-muted p-4">
+                <div className="band p-4">
                   <p className="text-sm text-ink">{loc(scenario.description)}</p>
                   <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
                     <div>
@@ -76,7 +76,7 @@ export function ScenarioCard({
         {(triggered.data ?? []).length === 0 ? (
           <p className="text-sm text-ink-muted">{t('scenario.none')}</p>
         ) : (
-          <ul className="divide-y divide-line-subtle rounded-lg border border-line">
+          <ul className="row-list">
             {(triggered.data ?? []).map((item) => {
               const def = scenarios.data?.find((s) => s.id === item.scenarioId);
               return (
@@ -84,7 +84,7 @@ export function ScenarioCard({
                   <button
                     type="button"
                     onClick={() => navigate(targetSection, item.incidentId)}
-                    className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2.5 text-left transition-colors hover:bg-surface-muted focus-ring"
+                    className="row-hover flex min-h-12 w-full items-center justify-between gap-3 px-2 py-2.5 text-left focus-ring"
                   >
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-semibold text-ink">{def === undefined ? item.scenarioId : loc(def.name)}</span>

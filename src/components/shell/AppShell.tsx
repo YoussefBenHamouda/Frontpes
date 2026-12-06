@@ -73,7 +73,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
       >
         {t('shell.skipToContent')}
       </a>
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
+      <header className="sticky top-0 z-30 border-b border-line-subtle bg-canvas/85 backdrop-blur supports-[backdrop-filter]:bg-canvas/75">
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="login-mark" aria-hidden="true">
@@ -154,7 +154,7 @@ export function AppShell({ user, section, onNavigate, children }: AppShellProps)
 
       <nav
         aria-label={t('shell.mainNavigation')}
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 backdrop-blur pb-safe md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-line-subtle bg-surface/95 backdrop-blur pb-safe md:hidden"
       >
         <ul className="mx-auto flex max-w-lg items-stretch justify-around px-1 pt-1">
           {nav.map((item) => {

@@ -115,3 +115,8 @@ Frontend-only demo. All data is mock data behind an adapter. There is no real ba
   - `src/services/mockAdapter.ts` (about 1.3k lines)
   - `src/types/index.ts` (about 900 lines)
   - `src/index.css` (about 1.8k lines)
+
+
+## Addendum: five-level Grid Map (2026-12-06)
+- `src/services/mock/tiers.ts`: deterministic delegations (4-8 per governorate), sectors (2-5), archetypes, dispatch zones, HTB links and street-view builder. Exposed through the five tier methods of `IDataService` (mock and `futureApiAdapter.ts` stub).
+- `src/features/supervisor/map/tierGeo.ts` (pure 2D geometry, Voronoi partition) and `tierLayer.ts` (L3-L5 Three.js layer). `gridScene.ts` owns the ladder camera and labels; `TunisiaGridMap.tsx` owns the ladder HUD. Border ribbons were removed from `gridScene.ts`.

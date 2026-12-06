@@ -964,3 +964,185 @@ export interface TriggeredScenario {
   readonly incidentId: IncidentId;
   readonly affectedNodeIds: readonly NodeId[];
 }
+
+/* ========================================================================= */
+/* Tiered grid hierarchy (map drill-down)                                    */
+/* National → dispatch region → governorate → delegation → sector → street. */
+/* Everything here is generated demo data: provenance is always `simulated`. */
+/* ========================================================================= */
+
+export const DISPATCH_REGION_IDS = ['grand_tunis', 'nord_est', 'nord_ouest', 'centre_est', 'centre_ouest', 'sud_est', 'sud_ouest'] as const;
+export type DispatchRegionId = (typeof DISPATCH_REGION_IDS)[number];
+
+export const GOVERNORATE_ARCHETYPES = ['urban_dense', 'coastal_suburban', 'interior_rural', 'saharan_oasis'] as const;
+export type GovernorateArchetype = (typeof GOVERNORATE_ARCHETYPES)[number];
+
+export const CONNECTIVITY_STATUSES = ['smart_ami', 'legacy_electrified', 'unconnected'] as const;
+export type ConnectivityStatus = (typeof CONNECTIVITY_STATUSES)[number];
+
+export const BUILDING_KINDS = ['residential_tower', 'residential_block', 'townhouse', 'villa', 'commercial', 'farmhouse', 'oasis_house', 'workshop'] as const;
+export type BuildingKind = (typeof BUILDING_KINDS)[number];
+
+export type TransmissionKv = 400 | 225 | 150 | 90;
+export type DistributionKv = 30 | 15 | 10;
+export type SimulatedOnly = Extract<Provenance, 'simulated'>;
+
+export interface TierCounts {
+  readonly delegations: number;
+  readonly sectors: number;
+  readonly buildings: number;
+}
+
+/** Illustrative position of a child inside its parent's polygon (a backend may send real geometry instead). */
+export interface PolarAnchor {
+  /** Degrees clockwise from north, seen from the parent's visual centre. */
+  readonly angleDeg: number;
+  /** 0 = parent centre, 1 = parent boundary. */
+  readonly reach: number;
+}
+
+export interface DispatchRegionSummary {
+  readonly id: DispatchRegionId;
+  /** Snapshot region ids (`rg_*`) of the member governorates. */
+  readonly governorateIds: readonly NodeId[];
+  readonly counts: TierCounts;
+}
+
+export interface TransmissionLink {
+  readonly id: string;
+  readonly fromGovernorateId: NodeId;
+  readonly toGovernorateId: NodeId;
+  readonly voltageKv: TransmissionKv;
+}
+
+export interface CrossBorderTie {
+  readonly id: string;
+  readonly neighbour: 'algeria' | 'libya';
+  readonly governorateId: NodeId;
+  readonly voltageKv: TransmissionKv;
+  /** Compass bearing from the governorate towards the border crossing (illustrative). */
+  readonly bearingDeg: number;
+}
+
+export interface NationalOverview {
+  readonly dispatchRegions: readonly DispatchRegionSummary[];
+  readonly transmission: readonly TransmissionLink[];
+  readonly crossBorder: readonly CrossBorderTie[];
+  readonly counts: TierCounts;
+  readonly provenance: SimulatedOnly;
+}
+
+export interface PosteSource {
+  readonly id: string;
+  readonly name: string;
+  readonly htbKv: TransmissionKv;
+  readonly htaKv: DistributionKv;
+}
+
+export interface GovernorateTierSummary {
+  readonly governorateId: NodeId;
+  readonly iso: string;
+  readonly name: string;
+  readonly archetype: GovernorateArchetype;
+  readonly dispatchRegionId: DispatchRegionId;
+  readonly counts: TierCounts;
+  readonly posteSource: PosteSource;
+}
+
+export interface RegionDetail {
+  readonly id: DispatchRegionId;
+  readonly governorates: readonly GovernorateTierSummary[];
+  readonly posteSources: readonly PosteSource[];
+  readonly provenance: SimulatedOnly;
+}
+
+export interface DelegationTierSummary {
+  readonly id: NodeId;
+  readonly name: string;
+  readonly governorateId: NodeId;
+  readonly connectivity: ConnectivityStatus;
+  readonly sectorCount: number;
+  readonly buildingCount: number;
+  readonly loadKw: number | null;
+  /** Approximate real centre when the catalogue has one. */
+  readonly hub?: NodeGeo;
+  readonly anchor: PolarAnchor;
+}
+
+export interface GovernorateDetail {
+  readonly governorate: GovernorateTierSummary;
+  readonly delegations: readonly DelegationTierSummary[];
+  readonly provenance: SimulatedOnly;
+}
+
+export interface PosteMtBt {
+  readonly id: string;
+  readonly name: string;
+  readonly ratingKva: number;
+  readonly primaryKv: DistributionKv;
+  readonly loadPct: number;
+}
+
+export interface SectorSummary {
+  readonly id: NodeId;
+  readonly name: string;
+  readonly delegationId: NodeId;
+  readonly connectivity: ConnectivityStatus;
+  readonly buildingCount: number;
+  readonly transformer: PosteMtBt;
+  readonly loadKw: number | null;
+  readonly pvExportKw: number;
+  readonly activeFaults: number;
+  readonly anchor: PolarAnchor;
+}
+
+export interface DelegationDetail {
+  readonly delegation: DelegationTierSummary;
+  readonly archetype: GovernorateArchetype;
+  readonly posteSource: PosteSource;
+  readonly sectors: readonly SectorSummary[];
+  readonly provenance: SimulatedOnly;
+}
+
+export interface StreetSegment {
+  readonly id: string;
+  /** Local metres east / north of the sector's transformer. */
+  readonly fromM: readonly [number, number];
+  readonly toM: readonly [number, number];
+  readonly widthM: number;
+}
+
+export interface StreetLot {
+  readonly id: string;
+  readonly eastM: number;
+  readonly northM: number;
+  readonly widthM: number;
+  readonly depthM: number;
+  /** Degrees; the lot faces its street. */
+  readonly rotationDeg: number;
+  readonly buildingId: string | null;
+  /** Nearest point on the street (service-drop origin). */
+  readonly dropFromM: readonly [number, number];
+}
+
+export interface StreetBuilding {
+  readonly id: string;
+  readonly name: string;
+  readonly lotId: string;
+  readonly kind: BuildingKind;
+  readonly floors: number;
+  readonly connectivity: ConnectivityStatus;
+  readonly pvKwp: number | null;
+  /** `null` when there is no meter (legacy / unconnected). */
+  readonly loadKw: number | null;
+  readonly state: NodeState;
+}
+
+export interface SectorStreetView {
+  readonly sector: SectorSummary;
+  readonly archetype: GovernorateArchetype;
+  readonly streets: readonly StreetSegment[];
+  readonly lots: readonly StreetLot[];
+  readonly buildings: readonly StreetBuilding[];
+  readonly provenance: SimulatedOnly;
+}

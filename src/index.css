@@ -161,7 +161,10 @@
   --map-sky: #ECE9E2;
   --map-horizon: #F7F5F0;
   --map-fog: #ECE8E1;
-  --map-plinth: #D6D0C5;
+  --map-plinth: #8E887D;
+  --map-conn-ami: #2E8B74;
+  --map-conn-legacy: #A3A8B2;
+  --map-conn-off: #CFC6B3;
   --map-highload: #B5651D;
   --map-street: #D0CABF;
   --map-shadow: rgb(27 38 59 / 0.22);
@@ -324,7 +327,10 @@
   --map-sky: #090B0D;
   --map-horizon: #1A1E24;
   --map-fog: #0E1013;
-  --map-plinth: #101216;
+  --map-plinth: #07080A;
+  --map-conn-ami: #3FB59A;
+  --map-conn-legacy: #5E6672;
+  --map-conn-off: #2B2A27;
   --map-highload: #E59A4F;
   --map-street: #2A2F37;
   --map-shadow: rgb(0 0 0 / 0.55);
@@ -1548,6 +1554,13 @@
     will-change: transform;
     transition: border-color 160ms var(--ease-fluid), box-shadow 160ms var(--ease-fluid);
   }
+  /* Ladder labels sit centred on their top face (no lift) and never block the canvas outside the pill. */
+  .map-tier-label { margin-top: 0; }
+  .map-tier-label[data-kind='dispatch'] { padding: 0.375rem 0.875rem; font-size: 0.8125rem; letter-spacing: 0.01em; }
+  .map-conn-dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 999px; border: 1.5px solid var(--ink-muted); background: var(--ink-muted); }
+  .map-conn-dot[data-conn='smart_ami'] { background: var(--map-conn-ami); border-color: var(--map-conn-ami); }
+  .map-conn-dot[data-conn='legacy_electrified'] { background: var(--map-conn-legacy); border-color: var(--map-conn-legacy); }
+  .map-conn-dot[data-conn='unconnected'] { background: transparent; border-color: var(--ink-subtle); border-style: dashed; }
   .map-label:hover { border-color: var(--primary); box-shadow: 0 8px 20px -10px var(--shadow-tint-3); }
   .map-label-hood { font-size: 0.75rem; border-color: var(--tone-stroke); }
   .map-label-load { margin-left: 0.125rem; padding-left: 0.375rem; border-left: 1px solid var(--line); font-weight: 500; color: var(--ink-muted); }

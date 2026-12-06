@@ -46,3 +46,41 @@ export const GOVERNORATE_KEY_BY_ISO: Readonly<Record<string, TranslationKey>> = 
   'TN-83': 'gov.tataouine',
 };
 
+
+/* ------------------------------------------------------------------------- */
+/* Five-level drill-down ladder                                              */
+/* ------------------------------------------------------------------------- */
+import type { DispatchRegionId, NodeId } from '@/types';
+
+export type TierLevel = 1 | 2 | 3 | 4 | 5;
+
+/** Where the user is on the ladder: national → dispatch zone → governorate → delegation → sector. */
+export interface TierState {
+  readonly level: TierLevel;
+  readonly dispatchId: DispatchRegionId | null;
+  readonly governorateId: NodeId | null;
+  readonly delegationId: NodeId | null;
+  readonly sectorId: NodeId | null;
+}
+
+export const TIER_ROOT: TierState = { level: 1, dispatchId: null, governorateId: null, delegationId: null, sectorId: null };
+
+/** One step up the ladder. */
+export function tierParent(state: TierState): TierState {
+  switch (state.level) {
+    case 5:
+      return { ...state, level: 4, sectorId: null };
+    case 4:
+      return { ...state, level: 3, delegationId: null, sectorId: null };
+    case 3:
+      return { ...state, level: 2, governorateId: null, delegationId: null, sectorId: null };
+    default:
+      return TIER_ROOT;
+  }
+}
+
+export type TierTargetKind = 'dispatch' | 'governorate' | 'delegation' | 'sector' | 'building';
+export interface TierTarget {
+  readonly kind: TierTargetKind;
+  readonly id: NodeId;
+}

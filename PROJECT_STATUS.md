@@ -276,3 +276,10 @@ Approved plan: Phase 1 Global + Login, Phase 2 Client portal, Phase 3 Supervisor
 - Data honesty: area roll-ups, area aggregates, regional status and the capacity chart header are now `simulated`. House meter, consumption and client KPI series stay `measured` by contract (a live backend would report them); the demo adapter still generates their values.
 - Phones: map HUD compacted at 375px; no horizontal overflow.
 - Open: real delegation polygons, quarter/street-block service layer, Arabic/RTL, tests, `gridScene.ts` split. See `docs/SITE_AUDIT_AND_CRITIQUE.md`.
+
+
+## v4 — Five-level Grid Map ladder (2026-12-06, awaiting review)
+- **Data:** `IDataService` gains `getNationalOverview`, `getRegionDetail`, `getGovernorateDetail`, `getDelegationDetail`, `getSectorStreetView` (mock in `mockAdapter.ts` via `src/services/mock/tiers.ts`; typed "not implemented" stubs in `futureApiAdapter.ts`). Deterministic, all `simulated`. Totals: 7 dispatch zones, 122 delegations, 412 sectors, 7,257 buildings across the 24 governorates; four archetypes (urban_dense, coastal_suburban, interior_rural, saharan_oasis) drive building counts and transformer kVA.
+- **Map:** new `map/tierGeo.ts` (clipped-Voronoi partition), `map/tierLayer.ts` (L3-L5 layer), micro-inset plateaus on a plinth (ribbons removed), backbone from overview links, tier-strict labels, EN/FR strings (`map.tier.*`, `dispatch.*`, `conn.*`, `building.*`).
+- **Checks:** `verify-geo` 24/24, `typecheck` 0 errors, `build` passes. Browser: National (7 labels), Greater Tunis L2 to L3 to L4 to L5 (28 buildings), Tataouine L3 to L5 (Ksar: 9 buildings with an unconnected lot), Light and Dark.
+- **Limits:** tier-only delegations/sectors are not searchable; the incident deep link uses the legacy street view; delegation, sector and street geometry is illustrative, not real parcels.

@@ -23,7 +23,6 @@ import {
   AmbientLight,
   BoxGeometry,
   BufferAttribute,
-  DoubleSide,
   BufferGeometry,
   CanvasTexture,
   CatmullRomCurve3,
@@ -37,8 +36,6 @@ import {
   Group,
   HemisphereLight,
   InstancedMesh,
-  LineBasicMaterial,
-  LineLoop,
   LineSegments,
   MathUtils,
   Matrix4,
@@ -67,10 +64,12 @@ import {
   type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { AreaNode, GridSnapshot, HouseNode, NodeId, NodeState } from '@/types';
+import type { AreaNode, DelegationDetail, GovernorateDetail, GridSnapshot, HouseNode, NationalOverview, NodeId, NodeState, SectorStreetView } from '@/types';
 import { NODE_STATES } from '@/types';
+import { groupLabelPoint, ringBounds, ringCentroid } from './tierGeo';
+import { TierLayer, type TierFlowTone } from './tierLayer';
 import { boundaryDistance, COUNTRY_BOUNDS, GOVERNORATES, governorateAt, levelForDistance, project, type MapLevel, type XZ } from './mapGeo';
-import { LEVEL_REGION_BELOW_KM, LEVEL_STREET_BELOW_KM } from './mapMeta';
+import { LEVEL_REGION_BELOW_KM, LEVEL_STREET_BELOW_KM, TIER_ROOT, type TierLevel, type TierState, type TierTarget } from './mapMeta';
 import type { MapPalette } from './mapTheme';
 
 /* ================================================================ Constants */
@@ -80,6 +79,11 @@ const MAX_DIST = 1900;
 const BASE_HEIGHT = 3;
 const LOAD_HEIGHT = 10;
 const PLINTH = 3.5;
+/** Plateau footprint scale around its interior centre, and the share of the gap the top bevel may use. */
+const PLATEAU_INSET = 0.988;
+const PLATEAU_INSET_GAP = 1 - PLATEAU_INSET;
+/** Vertical share (of plateau height) of the top bevel. */
+const BEVEL_V = 0.05;
 const BOUNDS_PAD = 40;
 const LEVEL_POLAR: Readonly<Record<MapLevel, number>> = { country: 0.58, region: 0.82, neighborhood: 0.98 };
 const ALERT_STATES: ReadonlySet<NodeState> = new Set(['ai_anomaly', 'confirmed_fault', 'power_off', 'under_investigation']);
@@ -127,6 +131,9 @@ export interface SceneCallbacks {
   readonly onPick: (hit: SceneHit) => void;
   /** A click on empty space (or a non-target surface) below the national level: step out one level. */
   readonly onBackdrop?: () => void;
+  /** Five-level ladder: a click landed on a dispatch zone, governorate, delegation, sector or building. */
+  readonly onTierPick?: (target: TierTarget) => void;
+  readonly onTierHover?: (target: TierTarget | null, x: number, y: number) => void;
 }
 
 /* ================================================================== Damper */
@@ -171,7 +178,7 @@ interface Flight {
   readonly dive: boolean;
   readonly start: number;
   readonly duration: number;
-  readonly report: NodeId;
+  readonly report: NodeId | null;
 }
 
 /* =================================================================== Flow shader */
@@ -327,6 +334,24 @@ interface LabelEntry {
   shown: boolean;
 }
 
+/** A ladder label (React renders only the labels the current level allows; the scene positions them). */
+interface TierLabelEntry {
+  readonly el: HTMLElement;
+  readonly kind: 'dispatch' | 'governorate' | 'delegation' | 'sector' | 'poste' | 'building';
+  readonly id: NodeId;
+  w: number;
+  h: number;
+  transform: string;
+  opacity: number;
+  shown: boolean;
+}
+
+/** Camera distance bands (km) per ladder level, as multiples of the level's framing distance. */
+const TIER_BAND: Readonly<Record<TierLevel, readonly [number, number]>> = { 1: [0.8, 1.3], 2: [0.6, 1.5], 3: [0.55, 1.6], 4: [0.5, 1.7], 5: [0.6, 1.8] };
+const TIER_POLAR: Readonly<Record<TierLevel, number>> = { 1: 0.58, 2: 0.72, 3: 0.82, 4: 0.92, 5: 0.99 };
+/** Tunnel-free HV conductor radius per voltage class (km at national scale). */
+const KV_RADIUS: Readonly<Record<number, number>> = { 400: 2.7, 225: 2.1, 150: 1.6, 90: 1.15 };
+
 interface Layer {
   readonly object: Object3D;
   readonly level: MapLevel | 'region+country';
@@ -405,10 +430,6 @@ export class GridScene {
   /* Static relief. */
   private readonly relief = new Group();
   private readonly govMeshes: Mesh<ExtrudeGeometry, MeshStandardMaterial[]>[] = [];
-  private readonly govBorders: LineLoop<BufferGeometry, LineBasicMaterial>[][] = [];
-  /** Border ribbons: real geometry (not 1 px lines) whose width follows the camera distance. */
-  private readonly govRibbons: Mesh<BufferGeometry, MeshBasicMaterial>[][] = [];
-  private readonly borderWidth = { value: 1 };
   private readonly govColor: { top: Color; side: Color; edge: Color }[] = [];
   private readonly govLift: Spring[] = [];
   private govHeights: number[] = GOVERNORATES.map(() => BASE_HEIGHT);
@@ -461,6 +482,24 @@ export class GridScene {
   private beaconPins: { mesh: InstancedMesh; base: Matrix4[]; level: MapLevel; size: number }[] = [];
   private beaconRings: { mesh: InstancedMesh; base: Matrix4[]; level: MapLevel; size: number; material: MeshBasicMaterial }[] = [];
   private selection: Mesh<RingGeometry, MeshBasicMaterial>;
+
+  /* Five-level ladder (national → dispatch zone → governorate → delegation → sector street view). */
+  private readonly tierGroup = new Group();
+  private tierLayer: TierLayer;
+  private readonly tierFlowMaterials: ShaderMaterial[] = [];
+  private overview: NationalOverview | null = null;
+  private dispatchGovs = new Map<string, number[]>();
+  private govDispatch: (string | null)[] = GOVERNORATES.map(() => null);
+  private dispatchAnchors = new Map<string, { x: number; z: number; gov: number }>();
+  private legacy = false;
+  private tier: TierState = TIER_ROOT;
+  private tierBand: readonly [number, number] = [0, Infinity];
+  private tierPending = false;
+  private tierHover: TierTarget | null = null;
+  private hoverSet: ReadonlySet<number> = new Set();
+  private tierLabels: TierLabelEntry[] = [];
+  private loaded = { gov: '', del: '', sec: '' };
+  private flightProgress = 1;
 
   /* Interaction state. */
   private readonly tx: Spring;
@@ -520,7 +559,13 @@ export class GridScene {
     container.appendChild(canvas);
 
     this.scene.fog = new Fog(new Color(), 1e5, 2e5);
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.ambient, this.relief, this.dynamic);
+    this.scene.add(this.hemi, this.sun, this.sun.target, this.ambient, this.relief, this.dynamic, this.tierGroup);
+    this.tierLayer = new TierLayer({
+      group: this.tierGroup,
+      palette: () => this.palette,
+      topOf: (gov) => this.topOf(gov),
+      flowTube: (points, radius, tone) => this.tierFlowTube(points, radius, tone),
+    });
     this.sun.position.set(-0.45, 1, 0.65).multiplyScalar(1000);
 
     this.selection = new Mesh(new RingGeometry(0.75, 1, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ transparent: true, depthWrite: false }));
@@ -584,6 +629,7 @@ export class GridScene {
     canvas.removeEventListener('contextmenu', this.onContextMenu);
     this.container.removeEventListener('keydown', this.onKeyDown);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.tierLayer.dispose();
     disposeObject(this.scene);
     this.scene.clear();
     this.renderer.renderLists.dispose();
@@ -605,38 +651,34 @@ export class GridScene {
   /* ------------------------------------------------------------- Relief */
   private buildRelief() {
     const plinthShapes: Shape[] = [];
-    GOVERNORATES.forEach((gov, index) => {
-      const shapes = gov.rings.map((ring) => {
-        const shape = new Shape();
-        ring.forEach(([x, z], i) => (i === 0 ? shape.moveTo(x, -z) : shape.lineTo(x, -z)));
-        shape.closePath();
-        return shape;
+    const toShape = (ring: readonly XZ[], about: XZ | null, scale: number) => {
+      const shape = new Shape();
+      ring.forEach(([x, z], i) => {
+        const px = about === null ? x : about[0] + (x - about[0]) * scale;
+        const pz = about === null ? z : about[1] + (z - about[1]) * scale;
+        if (i === 0) shape.moveTo(px, -pz);
+        else shape.lineTo(px, -pz);
       });
-      plinthShapes.push(...shapes);
-      const geometry = new ExtrudeGeometry(shapes, { depth: 1, bevelEnabled: false });
+      shape.closePath();
+      return shape;
+    };
+    GOVERNORATES.forEach((gov, index) => {
+      // Plinth: the full, un-inset outline (the dark recessed base every plateau stands on).
+      plinthShapes.push(...gov.rings.map((ring) => toShape(ring, null, 1)));
+      // Plateau: micro-inset around the interior centre + a small top bevel, so a dark channel
+      // between neighbours marks every border at any angle (no ribbon meshes, no hairlines).
+      const main = gov.rings.reduce<readonly XZ[]>((a, b) => (b.length > a.length ? b : a), gov.rings[0] ?? []);
+      const shapes = gov.rings.map((ring) => toShape(ring, ring === main ? gov.label : ringCentroid(ring), PLATEAU_INSET));
+      const bevel = Math.min(0.4, gov.radiusKm * PLATEAU_INSET_GAP * 0.45);
+      const geometry = new ExtrudeGeometry(shapes, { depth: 1 - 2 * BEVEL_V, bevelEnabled: true, bevelThickness: BEVEL_V, bevelSize: bevel, bevelOffset: 0, bevelSegments: 2, curveSegments: 1 });
       geometry.rotateX(-Math.PI / 2);
+      geometry.translate(0, BEVEL_V, 0);
       const top = new MeshStandardMaterial({ roughness: 0.86, metalness: 0.02 });
       const side = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
       const mesh = new Mesh(geometry, [top, side]);
       mesh.scale.y = BASE_HEIGHT;
       mesh.userData = { gov: index };
-      const borders = gov.rings.map((ring) => {
-        const points = new Float32Array(ring.length * 3);
-        ring.forEach(([x, z], i) => points.set([x, 1.002, z], i * 3));
-        const line = new LineLoop(new BufferGeometry().setAttribute('position', new BufferAttribute(points, 3)), new LineBasicMaterial({ transparent: true }));
-        line.raycast = () => undefined;
-        mesh.add(line);
-        return line;
-      });
       this.govMeshes.push(mesh);
-      this.govBorders.push(borders);
-      this.govRibbons.push(
-        gov.rings.map((ring) => {
-          const ribbon = this.borderRibbon(ring);
-          mesh.add(ribbon);
-          return ribbon;
-        }),
-      );
       this.govColor.push({ top: new Color(), side: new Color(), edge: new Color() });
       this.govLift.push(new Spring(0));
       this.relief.add(mesh);
@@ -655,52 +697,6 @@ export class GridScene {
     this.shadow.position.set(COUNTRY_BOUNDS.centerX + 18, -PLINTH - 0.4, COUNTRY_BOUNDS.centerZ + 24);
     this.shadow.raycast = () => undefined;
     this.relief.add(this.shadow);
-  }
-
-  /** Flat strip along a closed ring; each vertex carries a unit miter offset scaled by the shared width uniform. */
-  private borderRibbon(ring: readonly XZ[]): Mesh<BufferGeometry, MeshBasicMaterial> {
-    const n = ring.length;
-    const position = new Float32Array(n * 2 * 3);
-    const offset = new Float32Array(n * 2 * 3);
-    const index: number[] = [];
-    for (let i = 0; i < n; i += 1) {
-      const prev = ring[(i + n - 1) % n];
-      const cur = ring[i];
-      const next = ring[(i + 1) % n];
-      if (prev === undefined || cur === undefined || next === undefined) continue;
-      const e1 = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]) || 1;
-      const e2 = Math.hypot(next[0] - cur[0], next[1] - cur[1]) || 1;
-      let nx = -(cur[1] - prev[1]) / e1 - (next[1] - cur[1]) / e2;
-      let nz = (cur[0] - prev[0]) / e1 + (next[0] - cur[0]) / e2;
-      const len = Math.hypot(nx, nz) || 1;
-      nx /= len;
-      nz /= len;
-      // Miter length 1/cos(half-angle), capped so sharp corners do not spike.
-      const miter = Math.min(2, 1 / Math.max(0.5, nx * (-(cur[1] - prev[1]) / e1) + nz * ((cur[0] - prev[0]) / e1)));
-      for (const side of [0, 1]) {
-        const k = (i * 2 + side) * 3;
-        position.set([cur[0], 1.003, cur[1]], k);
-        offset.set([nx * 0.5 * miter * (side === 0 ? 1 : -1), 0, nz * 0.5 * miter * (side === 0 ? 1 : -1)], k);
-      }
-      const j = (i + 1) % n;
-      index.push(i * 2, i * 2 + 1, j * 2, i * 2 + 1, j * 2 + 1, j * 2);
-    }
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(position, 3));
-    geometry.setAttribute('aOff', new BufferAttribute(offset, 3));
-    geometry.setIndex(index);
-    const material = new MeshBasicMaterial({ side: DoubleSide, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const width = this.borderWidth;
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.uBorderW = width;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', ['#include <common>', 'attribute vec3 aOff;', 'uniform float uBorderW;'].join('\n'))
-        .replace('#include <begin_vertex>', ['#include <begin_vertex>', 'transformed += aOff * uBorderW;'].join('\n'));
-    };
-    const ribbon = new Mesh(geometry, material);
-    ribbon.raycast = () => undefined;
-    ribbon.renderOrder = 2;
-    return ribbon;
   }
 
   private shadowTexture(): CanvasTexture {
@@ -738,6 +734,8 @@ export class GridScene {
     }
     this.selection.material.color.set(palette.glow);
     for (const material of this.flowMaterials) this.paintFlow(material);
+    for (const material of this.tierFlowMaterials) this.paintFlow(material);
+    this.tierLayer.applyPalette();
     if (this.pulse !== null) this.paintFlow(this.pulse.mesh.material);
     this.paintInstances();
     this.updateGovGoals(true);
@@ -849,6 +847,7 @@ export class GridScene {
     this.updateSelection();
     if (import.meta.env.DEV) this.assertHubOrigins();
     this.groundCache.x = Number.NaN;
+    this.rebuildDispatch();
     // Compile every layer's shaders now so the first cross-fade never stalls the GPU.
     for (const layer of this.layers) layer.object.visible = true;
     this.renderer.compile(this.scene, this.camera);
@@ -955,37 +954,67 @@ export class GridScene {
     this.addLayer(this.substations, 'country');
     this.addLayer(this.stationRings, 'country', { base: 0.85 });
 
-    const seen = new Set<string>();
     const tubes: BufferGeometry[] = [];
     const pylonSites: Vector3[] = [];
-    for (const a of regions) {
-      const nearest = regions
-        .filter((b) => b !== a)
-        .map((b) => ({ b, d: Math.hypot(b.station[0] - a.station[0], b.station[1] - a.station[1]) }))
-        .sort((p, q) => p.d - q.d)
-        .slice(0, 2);
-      for (const { b, d } of nearest) {
-        const key = [a.node.id, b.node.id].sort().join('|');
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const spans = Math.max(1, Math.round(d / 24));
-        const path = new CurvePath<Vector3>();
-        let prev = new Vector3(a.station[0], this.topOf(a.gov) + PYLON_H, a.station[1]);
-        for (let i = 1; i <= spans; i += 1) {
-          const t = i / spans;
-          const x = MathUtils.lerp(a.station[0], b.station[0], t);
-          const z = MathUtils.lerp(a.station[1], b.station[1], t);
-          const ground = i === spans ? this.topOf(b.gov) : this.groundAtPoint(x, z);
-          const next = new Vector3(x, ground + PYLON_H, z);
-          const mid = prev.clone().lerp(next, 0.5);
-          mid.y -= Math.min(2.6, prev.distanceTo(next) * 0.07);
-          path.add(new QuadraticBezierCurve3(prev, mid, next));
-          if (i < spans) pylonSites.push(new Vector3(x, ground, z));
-          prev = next;
-        }
-        const tone: FlowTone = ALERT_STATES.has(a.node.state) ? a.node.state : ALERT_STATES.has(b.node.state) ? b.node.state : a.stress === 'stressed' || b.stress === 'stressed' ? 'stressed' : 'normal';
-        tubes.push(tagFlow(new TubeGeometry(path, spans * 14, 1.9, 6, false), tone, -2, path.getLength()));
+    interface Span {
+      readonly a: RegionInfo;
+      readonly bxz: XZ;
+      readonly bGov: number;
+      readonly bNode: AreaNode | null;
+      readonly bStress: FlowTone;
+      readonly kv: number;
+    }
+    const spans: Span[] = [];
+    if (this.overview !== null) {
+      for (const link of this.overview.transmission) {
+        const a = this.regions.get(link.fromGovernorateId);
+        const b = this.regions.get(link.toGovernorateId);
+        if (a !== undefined && b !== undefined) spans.push({ a, bxz: b.station, bGov: b.gov, bNode: b.node, bStress: b.stress, kv: link.voltageKv });
       }
+      // Cross-border ties (Algeria, Libya): a stub from the governorate's substation towards the frontier.
+      for (const tie of this.overview.crossBorder) {
+        const a = this.regions.get(tie.governorateId);
+        if (a === undefined) continue;
+        const rad = (tie.bearingDeg * Math.PI) / 180;
+        spans.push({ a, bxz: [a.station[0] + Math.sin(rad) * 52, a.station[1] - Math.cos(rad) * 52], bGov: -1, bNode: null, bStress: 'normal', kv: tie.voltageKv });
+      }
+    } else {
+      const seen = new Set<string>();
+      for (const a of regions) {
+        const nearest = regions
+          .filter((b) => b !== a)
+          .map((b) => ({ b, d: Math.hypot(b.station[0] - a.station[0], b.station[1] - a.station[1]) }))
+          .sort((p, q) => p.d - q.d)
+          .slice(0, 2);
+        for (const { b } of nearest) {
+          const key = [a.node.id, b.node.id].sort().join('|');
+          if (seen.has(key)) continue;
+          seen.add(key);
+          spans.push({ a, bxz: b.station, bGov: b.gov, bNode: b.node, bStress: b.stress, kv: 150 });
+        }
+      }
+    }
+    for (const span of spans) {
+      const { a } = span;
+      const d = Math.hypot(span.bxz[0] - a.station[0], span.bxz[1] - a.station[1]);
+      const count = Math.max(1, Math.round(d / 24));
+      const path = new CurvePath<Vector3>();
+      let prev = new Vector3(a.station[0], this.topOf(a.gov) + PYLON_H, a.station[1]);
+      for (let i = 1; i <= count; i += 1) {
+        const t = i / count;
+        const x = MathUtils.lerp(a.station[0], span.bxz[0], t);
+        const z = MathUtils.lerp(a.station[1], span.bxz[1], t);
+        const ground = i === count && span.bGov !== -1 ? this.topOf(span.bGov) : this.groundAtPoint(x, z);
+        const next = new Vector3(x, ground + PYLON_H, z);
+        const mid = prev.clone().lerp(next, 0.5);
+        mid.y -= Math.min(2.6, prev.distanceTo(next) * 0.07);
+        path.add(new QuadraticBezierCurve3(prev, mid, next));
+        if (i < count || span.bGov === -1) pylonSites.push(new Vector3(x, ground, z));
+        prev = next;
+      }
+      const bState = span.bNode?.state ?? 'normal';
+      const tone: FlowTone = ALERT_STATES.has(a.node.state) ? a.node.state : ALERT_STATES.has(bState) ? bState : a.stress === 'stressed' || span.bStress === 'stressed' ? 'stressed' : 'normal';
+      tubes.push(tagFlow(new TubeGeometry(path, count * 14, KV_RADIUS[span.kv] ?? 1.9, 6, false), tone, -2, path.getLength()));
     }
     this.flowMesh(tubes, 26, 'country');
 
@@ -1438,6 +1467,11 @@ export class GridScene {
     for (const group of this.beaconPins) (group.mesh.material as MeshStandardMaterial).emissive.set(palette.glow).multiplyScalar(0.15);
   }
 
+  private dispatchIndex(gov: number): number {
+    const id = this.govDispatch[gov];
+    return id === null || id === undefined ? 0 : [...this.dispatchGovs.keys()].indexOf(id);
+  }
+
   /** Goal colours for each governorate (lerped every frame). */
   private updateGovGoals(snap = false) {
     const palette = this.palette;
@@ -1446,6 +1480,7 @@ export class GridScene {
     const dim = new Color(palette.dim);
     const dimEdge = new Color(palette.dimEdge);
     const glow = new Color(palette.glow);
+    const tierSet = this.legacy ? null : this.tierGovSet();
     this.govMeshes.forEach((mesh, i) => {
       const region = this.regionByGov.get(i);
       const goal = this.govColor[i];
@@ -1456,17 +1491,19 @@ export class GridScene {
       if (state !== undefined) {
         const tint = new Color(palette.state[state]);
         // At street level the plateau is ground: keep only a whisper of the status tint.
-        const street = this.level === 'neighborhood';
+        const street = this.legacy ? this.level === 'neighborhood' : this.tier.level >= 4;
         top.lerp(tint, street ? 0 : state === 'normal' ? 0.14 : 0.42);
         side.lerp(tint, street ? 0.1 : state === 'normal' ? 0.2 : 0.45);
       }
       const filteredOut = region !== undefined && this.stateFilter !== null && !NODE_STATES.some((s) => this.stateFilter?.has(s) === true && region.node.stateCounts[s] > 0);
-      const receded = (this.level !== 'country' && this.focusGov !== -1 && this.focusGov !== i) || filteredOut || region === undefined;
+      const receded = (this.legacy ? this.level !== 'country' && this.focusGov !== -1 && this.focusGov !== i : tierSet !== null && !tierSet.has(i)) || filteredOut || region === undefined;
+      // National: neighbouring dispatch zones alternate a faint tone so the 7 zones read as groups.
+      if (!this.legacy && this.tier.level === 1 && this.dispatchIndex(i) % 2 === 1) top.lerp(dim, 0.12);
       if (receded) {
         top.lerp(dim, 0.78);
         side.lerp(dimEdge, 0.78);
       }
-      if (i === this.hoverGov) {
+      if (this.hoverSet.has(i) || i === this.hoverGov) {
         top.lerp(glow, 0.12);
         side.lerp(glow, 0.12);
       }
@@ -1476,8 +1513,6 @@ export class GridScene {
       if (snap) {
         mesh.material[0]?.color.copy(top);
         mesh.material[1]?.color.copy(side);
-        for (const line of this.govBorders[i] ?? []) line.material.color.copy(goal.edge);
-        for (const ribbon of this.govRibbons[i] ?? []) ribbon.material.color.copy(goal.edge);
       }
     });
   }
@@ -1520,11 +1555,12 @@ export class GridScene {
     const layer = this.labelLayer;
     if (layer === null) {
       this.labels = [];
+      this.tierLabels = [];
       this.leaderSvg?.remove();
       this.leaderSvg = null;
       return;
     }
-    const previous = this.labels.length;
+    const previous = this.labels.length + this.tierLabels.length;
     this.labels = Array.from(layer.querySelectorAll<HTMLElement>('[data-node]')).flatMap((el): LabelEntry[] => {
       const nodeId = el.dataset.node ?? '';
       const show = el.dataset.show as MapLevel | undefined;
@@ -1533,7 +1569,13 @@ export class GridScene {
       const parent = el.dataset.parent ?? null;
       return show === undefined ? [] : [{ el, nodeId, show, anchor, parent, gov: this.govOf(nodeId), w: 0, h: 0, transform: '', opacity: -1, shown: el.style.visibility === 'visible' }];
     });
-    if (this.leaderSvg === null || this.labels.length !== previous) this.buildLeaders(this.labels.length);
+    this.tierLabels = Array.from(layer.querySelectorAll<HTMLElement>('[data-tier]')).flatMap((el): TierLabelEntry[] => {
+      const kind = el.dataset.tier;
+      const id = el.dataset.id;
+      if (id === undefined || (kind !== 'dispatch' && kind !== 'governorate' && kind !== 'delegation' && kind !== 'sector' && kind !== 'poste' && kind !== 'building')) return [];
+      return [{ el, kind, id, w: 0, h: 0, transform: '', opacity: -1, shown: el.style.visibility === 'visible' }];
+    });
+    if (this.leaderSvg === null || this.labels.length + this.tierLabels.length !== previous) this.buildLeaders(this.labels.length + this.tierLabels.length + 4);
     this.hudObserver ??= new ResizeObserver(() => this.measureHud());
     this.hudObserver.disconnect();
     layer.parentElement?.querySelectorAll('.map-hud').forEach((el) => this.hudObserver?.observe(el));
@@ -1543,6 +1585,10 @@ export class GridScene {
   /** Label sizes and HUD rectangles are read here (render / resize), never inside the frame loop. */
   private measureLabels() {
     for (const label of this.labels) {
+      label.w = label.el.offsetWidth;
+      label.h = label.el.offsetHeight;
+    }
+    for (const label of this.tierLabels) {
       label.w = label.el.offsetWidth;
       label.h = label.el.offsetHeight;
     }
@@ -1606,13 +1652,17 @@ export class GridScene {
   flyTo(nodeId: NodeId) {
     const pose = this.poseFor(nodeId);
     if (pose === null) return;
-    const report = this.areaOf(nodeId);
+    this.lastReport = this.areaOf(nodeId);
+    this.userMoved = false;
+    this.flyToPose(pose, this.lastReport);
+  }
+
+  private flyToPose(pose: CameraPose, report: NodeId | null) {
     const from: CameraPose = { x: this.tx.x, z: this.tz.x, logD: this.logD.x, az: this.az.x, polar: this.polar.x };
     // Keep the current heading; take the shortest turn back to it when far off.
     const to: CameraPose = { ...pose, az: from.az + Math.atan2(Math.sin(pose.az - from.az), Math.cos(pose.az - from.az)) };
-    this.lastReport = report;
-    this.userMoved = false;
     if (this.reducedMotion) {
+      this.flight = null;
       this.applyPose(to);
       return;
     }
@@ -1621,8 +1671,184 @@ export class GridScene {
     const bump = Math.max(0, Math.log((lateral * 1.6) / Math.exp(span) + 1e-6));
     const dive = Math.abs(to.logD - from.logD) > 0.35 && bump < 0.01;
     const local = span <= Math.log(LEVEL_REGION_BELOW_KM * 1.1);
-    const duration = dive && local ? DIVE_MS : MathUtils.clamp(0.85 + 0.12 * Math.abs(to.logD - from.logD) + 0.25 * bump, 0.85, 2.2) * 1000;
+    const duration = !this.legacy ? MathUtils.clamp(0.95 + 0.14 * Math.abs(to.logD - from.logD) + 0.2 * bump, 0.95, 2.1) * 1000 : dive && local ? DIVE_MS : MathUtils.clamp(0.85 + 0.12 * Math.abs(to.logD - from.logD) + 0.25 * bump, 0.85, 2.2) * 1000;
     this.flight = { from, to, bump, dive, start: performance.now(), duration, report };
+  }
+
+  /* ------------------------------------------------------------- Five-level ladder */
+  /** National overview: dispatch zones, HTB backbone classes (400/225/150/90 kV) and cross-border ties. */
+  setOverview(overview: NationalOverview) {
+    this.overview = overview;
+    if (this.snapshot !== null) this.setData(this.snapshot);
+  }
+
+  private rebuildDispatch() {
+    this.dispatchGovs.clear();
+    this.dispatchAnchors.clear();
+    this.govDispatch = GOVERNORATES.map(() => null);
+    if (this.overview === null) return;
+    for (const zone of this.overview.dispatchRegions) {
+      const govs = zone.governorateIds.map((id) => this.regions.get(id)?.gov).filter((g): g is number => g !== undefined);
+      this.dispatchGovs.set(zone.id, govs);
+      for (const g of govs) this.govDispatch[g] = zone.id;
+      const members = govs.flatMap((g) => {
+        const shape = GOVERNORATES[g];
+        return shape === undefined ? [] : [shape];
+      });
+      if (members.length === 0) continue;
+      const [x, z] = groupLabelPoint(members);
+      const at = governorateAt(x, z);
+      this.dispatchAnchors.set(zone.id, { x, z, gov: at === undefined ? (govs[0] ?? 0) : GOVERNORATES.indexOf(at) });
+    }
+  }
+
+  /** The legacy street view (an incident home opened in the drawer) owns the camera while on. */
+  setLegacy(on: boolean) {
+    if (this.legacy === on) return;
+    this.legacy = on;
+    this.tierHover = null;
+    this.hoverSet = new Set();
+    this.tierLayer.setLevel(on ? 1 : this.tier.level);
+    this.updateGovGoals();
+  }
+
+  setTier(state: TierState) {
+    this.tier = state;
+    this.tierHover = null;
+    this.hoverSet = new Set();
+    this.tierLayer.setLevel(state.level);
+    this.tierLayer.setHover(null);
+    this.updateGovGoals();
+    if (!this.legacy) this.tierPending = !this.flyToTier();
+  }
+
+  setGovernorateDetail(detail: GovernorateDetail | null) {
+    const id = detail?.governorate.governorateId ?? '';
+    if (id === this.loaded.gov) return;
+    const region = detail === null ? undefined : this.regions.get(detail.governorate.governorateId);
+    if (detail !== null && region === undefined) return;
+    this.loaded = { gov: id, del: '', sec: '' };
+    this.tierLayer.setGovernorate(detail, region?.gov ?? -1, region?.station ?? null);
+    this.retryTier();
+  }
+
+  setDelegationDetail(detail: DelegationDetail | null) {
+    const id = detail?.delegation.id ?? '';
+    if (id === this.loaded.del) return;
+    if (detail !== null && this.tierLayer.cellOf('delegation', id) === null) return;
+    this.loaded.del = id;
+    this.loaded.sec = '';
+    this.tierLayer.setDelegation(detail);
+    this.retryTier();
+  }
+
+  setSectorView(view: SectorStreetView | null) {
+    const id = view?.sector.id ?? '';
+    if (id === this.loaded.sec) return;
+    if (view !== null && this.tierLayer.cellOf('sector', id) === null) return;
+    this.loaded.sec = id;
+    this.tierLayer.setSector(view);
+    // Street patch extent is only known now: re-frame it (a smooth refit when already flown in).
+    if (view !== null && this.tier.level === 5 && !this.legacy) this.tierPending = !this.flyToTier();
+    else this.retryTier();
+  }
+
+  setSelectedBuilding(id: NodeId | null) {
+    this.tierLayer.setSelected(id);
+  }
+
+  private retryTier() {
+    if (this.tierPending && !this.legacy) this.tierPending = !this.flyToTier();
+  }
+
+  private govIndexOfRegion(id: NodeId | null): number {
+    return id === null ? -1 : (this.regions.get(id)?.gov ?? -1);
+  }
+
+  /** Governorates in play at the current ladder level (others recede); `null` = all (national). */
+  private tierGovSet(): ReadonlySet<number> | null {
+    if (this.tier.level === 1) return null;
+    if (this.tier.level === 2) return new Set(this.tier.dispatchId === null ? [] : (this.dispatchGovs.get(this.tier.dispatchId) ?? []));
+    return new Set([this.govIndexOfRegion(this.tier.governorateId)]);
+  }
+
+  /** Free-width shift so the framed target sits clear of side HUD panels. */
+  private hudShift(d: number): number {
+    let freeRight = this.width;
+    let freeLeft = 0;
+    for (const rect of this.hudRects) {
+      if (rect.t > this.height * 0.55 || rect.b < this.height * 0.45) continue;
+      if (rect.l > this.width * 0.5) freeRight = Math.min(freeRight, rect.l);
+      else if (rect.r < this.width * 0.5) freeLeft = Math.max(freeLeft, rect.r);
+    }
+    const ndc = ((freeLeft + freeRight) / 2 - this.width / 2) / (this.width / 2);
+    return -ndc * d * Math.tan(MathUtils.degToRad(FOV / 2)) * this.camera.aspect;
+  }
+
+  private tierPose(state: TierState): CameraPose | null {
+    const polar = this.flat ? 0.04 : TIER_POLAR[state.level];
+    if (state.level === 1) return { x: COUNTRY_BOUNDS.centerX, z: COUNTRY_BOUNDS.centerZ, logD: Math.log(this.countryDistance()), az: 0, polar };
+    if (state.level === 2) {
+      const govs = state.dispatchId === null ? [] : (this.dispatchGovs.get(state.dispatchId) ?? []);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const g of govs) {
+        for (const ring of GOVERNORATES[g]?.rings ?? []) {
+          const b = ringBounds(ring);
+          minX = Math.min(minX, b.minX);
+          maxX = Math.max(maxX, b.maxX);
+          minZ = Math.min(minZ, b.minZ);
+          maxZ = Math.max(maxZ, b.maxZ);
+        }
+      }
+      if (!Number.isFinite(minX)) return null;
+      const d = MathUtils.clamp(this.fitDistance((Math.hypot(maxX - minX, maxZ - minZ) / 2) * 1.5), 60, 460);
+      return { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 + d * 0.06, logD: Math.log(d), az: 0, polar };
+    }
+    const shape = GOVERNORATES[this.govIndexOfRegion(state.governorateId)];
+    if (state.level === 3) {
+      if (shape === undefined) return null;
+      const d = MathUtils.clamp(this.fitDistance(shape.radiusKm * 1.0), 14, 380);
+      return { x: shape.label[0], z: shape.label[1] + d * 0.08, logD: Math.log(d), az: 0, polar };
+    }
+    if (state.level === 4) {
+      const cell = state.delegationId === null ? null : this.tierLayer.cellOf('delegation', state.delegationId);
+      if (cell === null) return null;
+      const d = MathUtils.clamp(this.fitDistance(cell.radius * 1.35), 1.5, 220);
+      return { x: cell.center[0] + this.hudShift(d), z: cell.center[1] + d * 0.05, logD: Math.log(d), az: 0, polar };
+    }
+    const cell = state.sectorId === null ? null : this.tierLayer.cellOf('sector', state.sectorId);
+    if (cell === null) return null;
+    const patch = this.tierLayer.loadedSector() === state.sectorId ? this.tierLayer.patch() : null;
+    const d = MathUtils.clamp(this.fitDistance(patch?.radius ?? 0.12), 0.22, 0.9);
+    return { x: cell.center[0] + this.hudShift(d), z: cell.center[1] + d * 0.03, logD: Math.log(d), az: 0, polar };
+  }
+
+  private flyToTier(): boolean {
+    const pose = this.tierPose(this.tier);
+    if (pose === null) return false;
+    const [lo, hi] = TIER_BAND[this.tier.level];
+    this.tierBand = [pose.logD + Math.log(lo), pose.logD + Math.log(hi)];
+    this.flyToPose(pose, null);
+    return true;
+  }
+
+  private tierFlowTube(points: readonly Vector3[], radius: number, tone: TierFlowTone) {
+    const [p0, p1, p2] = points;
+    if (p0 === undefined || p1 === undefined || p2 === undefined) return null;
+    const curve = new QuadraticBezierCurve3(p0, p1, p2);
+    const geometry = tagFlow(new TubeGeometry(curve, 28, radius, 5, false), tone, -1, curve.getLength());
+    const material = flowMaterial(Math.max(0.04, curve.getLength() * 0.1));
+    this.paintFlow(material);
+    material.transparent = true;
+    if (this.tierFlowMaterials.length > 40) this.tierFlowMaterials.splice(0, 20);
+    this.tierFlowMaterials.push(material);
+    const object = new Mesh(geometry, material);
+    object.raycast = () => undefined;
+    object.renderOrder = 3;
+    return { object, material };
   }
 
   /* ------------------------------------------------------------- Helpers */
@@ -1709,6 +1935,10 @@ export class GridScene {
 
   /** Wheel zoom stays inside the current tier: tiers change only through clicks, breadcrumbs, Back or Esc. */
   private clampTier() {
+    if (!this.legacy) {
+      this.logD.goal = MathUtils.clamp(this.logD.goal, this.tierBand[0], this.tierBand[1]);
+      return;
+    }
     const [lo, hi] =
       this.level === 'country'
         ? [Math.log(LEVEL_REGION_BELOW_KM * 1.02), Infinity]
@@ -1844,6 +2074,12 @@ export class GridScene {
     const moved = Math.hypot(event.clientX - pointer.startX, event.clientY - pointer.startY);
     if (moved < 5 && pointer.button === 0 && this.pointers.size === 0) {
       const rect = this.renderer.domElement.getBoundingClientRect();
+      if (!this.legacy) {
+        const target = this.pickTier(event.clientX - rect.left, event.clientY - rect.top);
+        if (target !== null) this.callbacks.onTierPick?.(target);
+        else if (this.tier.level > 1) this.callbacks.onBackdrop?.();
+        return;
+      }
       const hit = this.pick(event.clientX - rect.left, event.clientY - rect.top);
       if (hit !== null) this.callbacks.onPick(hit);
       else if (this.level !== 'country') this.callbacks.onBackdrop?.();
@@ -1942,7 +2178,53 @@ export class GridScene {
     return { nodeId: region?.node.id ?? null, iso: GOVERNORATES[gov]?.iso ?? null };
   }
 
+  /** Ladder picking: governorate meshes at levels 1–2, delegation / sector tiles and buildings below. */
+  private pickTier(x: number, y: number): TierTarget | null {
+    this.raycaster.setFromCamera(tmpNdc.set((x / this.width) * 2 - 1, -(y / this.height) * 2 + 1), this.camera);
+    const level = this.tier.level;
+    if (level <= 2) {
+      const hit = this.raycaster.intersectObjects(this.govMeshes, false)[0];
+      const gov = (hit?.object.userData as { gov?: number } | undefined)?.gov;
+      if (gov === undefined) return null;
+      if (level === 1) {
+        const zone = this.govDispatch[gov];
+        return zone === null || zone === undefined ? null : { kind: 'dispatch', id: zone };
+      }
+      if (this.tierGovSet()?.has(gov) !== true) return null;
+      const region = this.regionByGov.get(gov);
+      return region === undefined ? null : { kind: 'governorate', id: region.node.id };
+    }
+    return this.tierLayer.pick(this.raycaster, level);
+  }
+
+  private hoverTier(x: number, y: number) {
+    const hit = this.pickTier(x, y);
+    const key = hit === null ? '' : `${hit.kind}:${hit.id}`;
+    const prev = this.tierHover === null ? '' : `${this.tierHover.kind}:${this.tierHover.id}`;
+    if (key === prev) return;
+    this.tierHover = hit;
+    const set = new Set<number>();
+    if (hit?.kind === 'dispatch') for (const g of this.dispatchGovs.get(hit.id) ?? []) set.add(g);
+    else if (hit?.kind === 'governorate') {
+      const g = this.regions.get(hit.id)?.gov;
+      if (g !== undefined) set.add(g);
+    }
+    this.hoverSet = set;
+    this.updateGovGoals();
+    this.tierLayer.setHover(hit);
+    this.renderer.domElement.style.cursor = hit === null ? '' : 'pointer';
+    if (this.hoverEnabled) this.callbacks.onTierHover?.(hit, x, y);
+  }
+
   private clearHover() {
+    if (this.tierHover !== null) {
+      this.tierHover = null;
+      this.hoverSet = new Set();
+      this.updateGovGoals();
+      this.tierLayer.setHover(null);
+      this.renderer.domElement.style.cursor = '';
+      this.callbacks.onTierHover?.(null, 0, 0);
+    }
     if (this.hoverKey === null) return;
     this.hoverKey = null;
     this.hoverGov = -1;
@@ -1960,6 +2242,10 @@ export class GridScene {
     if (pending === null || this.pointers.size > 0 || moving || now - this.lastHoverPick < HOVER_INTERVAL_MS) return;
     this.pendingHover = null;
     this.lastHoverPick = now;
+    if (!this.legacy) {
+      this.hoverTier(pending.x, pending.y);
+      return;
+    }
     const hit = this.pick(pending.x, pending.y);
     if (hit === null) {
       this.clearHover();
@@ -2022,6 +2308,11 @@ export class GridScene {
   }
 
   private layerWeight(level: Layer['level']): number {
+    if (!this.legacy) {
+      // Ladder: only the HTB backbone / substation layer survives, fading out below the dispatch zone.
+      const t = this.tier.level;
+      return level === 'country' ? (t === 1 ? 1 : t === 2 ? 0.9 : 0) : 0;
+    }
     const w = this.weights;
     return level === 'country' ? w.country : level === 'region' ? w.region : level === 'neighborhood' ? w.street : 1 - w.street;
   }
@@ -2048,6 +2339,7 @@ export class GridScene {
     const flight = this.flight;
     if (flight !== null) {
       const t = Math.min(1, (now - flight.start) / flight.duration);
+      this.flightProgress = t;
       const e = t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
       const logD = MathUtils.lerp(flight.from.logD, flight.to.logD, e) + flight.bump * Math.sin(Math.PI * e);
       // A dive moves the look-at point in proportion to the camera distance still to cover, so the
@@ -2066,6 +2358,7 @@ export class GridScene {
       });
       if (t >= 1) this.flight = null;
     } else {
+      this.flightProgress = 1;
       this.tx.step(dt, DAMP_MOVE);
       this.tz.step(dt, DAMP_MOVE);
       this.logD.step(dt, DAMP_MOVE);
@@ -2074,15 +2367,16 @@ export class GridScene {
     }
     // Orbit on the plateau the camera looks at; at street level, on the focused governorate
     // (homes sit on it even where a lot is close to a neighbouring, lower governorate).
-    const ground = this.level === 'neighborhood' && this.focusGov !== -1 ? this.focusGov : this.groundGov(this.tx.x, this.tz.x);
-    this.ty.goal = ground === -1 ? BASE_HEIGHT : this.topOf(ground);
+    const ladderGov = this.tier.level >= 3 ? this.govIndexOfRegion(this.tier.governorateId) : -1;
+    const ground = this.legacy ? (this.level === 'neighborhood' && this.focusGov !== -1 ? this.focusGov : this.groundGov(this.tx.x, this.tz.x)) : ladderGov !== -1 ? ladderGov : this.groundGov(this.tx.x, this.tz.x);
+    this.ty.goal = (ground === -1 ? BASE_HEIGHT : this.topOf(ground)) + (this.legacy ? 0 : this.tierLayer.groundOffset(this.tier.level));
     this.ty.step(dt, flight !== null ? 16 : 8);
 
     const d = Math.exp(this.logD.x);
     const level = levelForDistance(d);
     if (level !== this.level) {
       this.level = level;
-      if (!this.flat && flight === null) this.polar.goal = LEVEL_POLAR[level];
+      if (!this.flat && flight === null && this.legacy) this.polar.goal = LEVEL_POLAR[level];
       this.updateGovGoals();
       this.updateSelection();
       // Discrete tier change: the only per-zoom React notification.
@@ -2098,7 +2392,6 @@ export class GridScene {
     this.camera.near = Math.max(0.004, d * 0.02);
     this.camera.far = d * 40 + 600;
     this.camera.updateProjectionMatrix();
-    this.borderWidth.value = MathUtils.clamp(d * 0.0024, 0.02, 1.5);
     const fog = this.scene.fog as Fog;
     fog.near = d * 3;
     fog.far = d * 28 + 300;
@@ -2109,7 +2402,7 @@ export class GridScene {
     const moving = flight !== null || this.pointers.size > 0 || this.tx.busy || this.tz.busy || this.logD.busy || this.az.busy || this.polar.busy;
     if (!moving && this.userMoved && now - this.lastInput > 220) {
       this.userMoved = false;
-      const focus = this.derivedFocus();
+      const focus = this.legacy ? this.derivedFocus() : null;
       if (focus !== null && focus !== this.lastReport) {
         this.lastReport = focus;
         this.callbacks.onSettle(focus);
@@ -2138,6 +2431,11 @@ export class GridScene {
       const uniform = material.uniforms.uTime;
       if (uniform !== undefined) uniform.value = this.time * 0.6;
     }
+    for (const material of this.tierFlowMaterials) {
+      const uniform = material.uniforms.uTime;
+      if (uniform !== undefined) uniform.value = this.time * 0.6;
+    }
+    this.tierLayer.update(dt, this.time, this.reducedMotion);
     if (this.pulse !== null) {
       const left = this.pulse.until - now;
       if (left <= 0) this.clearPulse();
@@ -2154,15 +2452,7 @@ export class GridScene {
       if (goal === undefined || lift === undefined) return;
       mesh.material[0]?.color.lerp(goal.top, kc);
       mesh.material[1]?.color.lerp(goal.side, kc);
-      for (const ribbon of this.govRibbons[i] ?? []) {
-        ribbon.material.color.lerp(goal.edge, kc);
-        ribbon.material.opacity = (i === this.focusGov && level !== 'country' ? 0.95 : 0.8) * (1 - this.weights.street * 0.85);
-      }
-      for (const line of this.govBorders[i] ?? []) {
-        line.material.color.lerp(goal.edge, kc);
-        line.material.opacity = i === this.focusGov && level !== 'country' ? 1 : 0.85;
-      }
-      lift.goal = i === this.hoverGov && level === 'country' ? 4 : 0;
+      lift.goal = this.legacy && i === this.hoverGov && level === 'country' ? 4 : 0;
       lift.step(dt, 12);
       mesh.position.y = lift.x;
     });
@@ -2184,6 +2474,12 @@ export class GridScene {
    * still cannot fit instead of overprinting. Focus / alerting pills claim slots first.
    */
   private placeLabels() {
+    if (!this.legacy) {
+      for (const label of this.labels) this.hideLabel(label);
+      this.placeTierLabels();
+      return;
+    }
+    for (const label of this.tierLabels) this.hideTierLabel(label);
     if (this.labels.length === 0) return;
     const placed = this.placed;
     placed.length = 0;
@@ -2259,6 +2555,96 @@ export class GridScene {
       }
       // Nudged pill: crisp leader + dot back to the true geographic point.
       if (slot[0] !== 0 || slot[1] !== 0) this.drawLeader(leaders++, item.x, item.y, lx - label.w / 2, bottom - label.h, lx + label.w / 2, bottom, opacity);
+    }
+    for (let i = leaders; i < this.leaderUsed; i += 1) this.leaderOff(i);
+    this.leaderUsed = leaders;
+  }
+
+  private hideTierLabel(label: TierLabelEntry) {
+    if (!label.shown) return;
+    label.shown = false;
+    label.el.style.visibility = 'hidden';
+  }
+
+  /** World anchor (the real rendered top face) of a ladder label. */
+  private tierAnchor(label: TierLabelEntry, out: Vector3): boolean {
+    if (label.kind === 'dispatch') {
+      const a = this.dispatchAnchors.get(label.id);
+      if (a === undefined) return false;
+      out.set(a.x, this.topOf(a.gov) + 0.02, a.z);
+      return true;
+    }
+    if (label.kind === 'governorate') {
+      const region = this.regions.get(label.id);
+      if (region === undefined) return false;
+      out.set(region.center[0], this.topOf(region.gov) + 0.02, region.center[1]);
+      return true;
+    }
+    return this.tierLayer.anchor(label.kind, label.id, out);
+  }
+
+  /**
+   * Ladder labels: React renders only what the current level allows (3–7 pills), the scene glues
+   * each to its true top face. Plateau labels centre on the polygon's interior centre
+   * (translate -50% / -50%); transformer and building pills sit on their roofs. Pills avoid the
+   * HUD and each other with a bounded vertical nudge (leader line back to the anchor).
+   */
+  private placeTierLabels() {
+    const W = this.width;
+    const H = this.height;
+    const hud = this.hudRects;
+    const shown = this.shownBoxes;
+    shown.length = 0;
+    const fadeIn = this.reducedMotion ? 1 : MathUtils.clamp((this.flightProgress - 0.45) / 0.45, 0, 1);
+    let leaders = 0;
+    const collides = (l: number, t: number, r: number, b: number) =>
+      l < 2 || t < 2 || r > W - 2 || b > H - 2 || shown.some((o) => l < o.r && r > o.l && t < o.b && b > o.t) || hud.some((o) => l < o.r && r > o.l && t < o.b && b > o.t);
+    for (const label of this.tierLabels) {
+      if (!this.tierAnchor(label, tmpLabel)) {
+        this.hideTierLabel(label);
+        continue;
+      }
+      tmpLabel.project(this.camera);
+      if (tmpLabel.z >= 1 || Math.abs(tmpLabel.x) > 1.02 || Math.abs(tmpLabel.y) > 1.02) {
+        this.hideTierLabel(label);
+        continue;
+      }
+      const sx = ((tmpLabel.x + 1) / 2) * W;
+      const sy = ((1 - tmpLabel.y) / 2) * H;
+      const flush = label.kind !== 'poste' && label.kind !== 'building';
+      const pw = label.w + 4;
+      const ph = label.h + 3;
+      const step = ph + 3;
+      const nudges = flush ? [0, -step, step, -2 * step, 2 * step] : [0, -step, -2 * step];
+      let placedDy: number | null = null;
+      for (const dy of nudges) {
+        const cy = flush ? sy + dy : sy - LABEL_LIFT - ph / 2 + dy;
+        if (!collides(sx - pw / 2, cy - ph / 2, sx + pw / 2, cy + ph / 2)) {
+          placedDy = dy;
+          break;
+        }
+      }
+      if (placedDy === null) {
+        this.hideTierLabel(label);
+        continue;
+      }
+      const cy = flush ? sy + placedDy : sy - LABEL_LIFT - ph / 2 + placedDy;
+      shown.push({ l: sx - pw / 2, t: cy - ph / 2, r: sx + pw / 2, b: cy + ph / 2 });
+      const transform = `translate3d(${sx.toFixed(1)}px, ${cy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      if (transform !== label.transform) {
+        label.transform = transform;
+        label.el.style.transform = transform;
+      }
+      const opacity = Math.round(fadeIn * 20) / 20;
+      if (opacity !== label.opacity) {
+        label.opacity = opacity;
+        label.el.style.opacity = String(opacity);
+      }
+      if (!label.shown) {
+        label.shown = true;
+        label.el.style.visibility = 'visible';
+      }
+      if (placedDy !== 0) this.drawLeader(leaders++, sx, sy, sx - label.w / 2, cy - label.h / 2, sx + label.w / 2, cy + label.h / 2, opacity);
     }
     for (let i = leaders; i < this.leaderUsed; i += 1) this.leaderOff(i);
     this.leaderUsed = leaders;

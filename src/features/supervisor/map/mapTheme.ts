@@ -32,6 +32,10 @@ export interface MapPalette {
   readonly street: string;
   readonly shadow: string;
   readonly fog: string;
+  /** Grid connectivity of a delegation, sector or lot. */
+  readonly connAmi: string;
+  readonly connLegacy: string;
+  readonly connOff: string;
 }
 
 export function readMapPalette(): MapPalette {
@@ -55,6 +59,9 @@ export function readMapPalette(): MapPalette {
     street: token('--map-street'),
     shadow: token('--map-shadow'),
     fog: token('--map-fog'),
+    connAmi: token('--map-conn-ami'),
+    connLegacy: token('--map-conn-legacy'),
+    connOff: token('--map-conn-off'),
   };
 }
 

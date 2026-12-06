@@ -112,6 +112,7 @@ import {
   isKnownNode,
   type HouseDef,
 } from './mock/topology';
+import { getDelegationDetailData, getGovernorateDetailData, getNationalOverviewData, getRegionDetailData, getSectorStreetViewData } from './mock/tiers';
 
 /* ========================================================================= */
 /* Helpers                                                                   */
@@ -1047,6 +1048,32 @@ export function createMockAdapter(now: () => number = () => Date.now()): IDataSe
     async getCapacitySeries(scopeNodeId, range) {
       if (!isKnownNode(scopeNodeId)) throw new DataServiceError('not_found', `Unknown node ${scopeNodeId}`);
       return buildCapacitySeries(scopeNodeId, range, now());
+    },
+
+    async getNationalOverview() {
+      return getNationalOverviewData();
+    },
+
+    async getRegionDetail(regionId) {
+      return getRegionDetailData(regionId);
+    },
+
+    async getGovernorateDetail(governorateId) {
+      const detail = getGovernorateDetailData(governorateId);
+      if (detail === null) throw new DataServiceError('not_found', `Unknown governorate ${governorateId}`);
+      return detail;
+    },
+
+    async getDelegationDetail(delegationId) {
+      const detail = getDelegationDetailData(delegationId);
+      if (detail === null) throw new DataServiceError('not_found', `Unknown delegation ${delegationId}`);
+      return detail;
+    },
+
+    async getSectorStreetView(sectorId) {
+      const view = getSectorStreetViewData(sectorId);
+      if (view === null) throw new DataServiceError('not_found', `Unknown sector ${sectorId}`);
+      return view;
     },
 
     async getRegionalStatus(regionId) {

@@ -10,6 +10,7 @@
  */
 import type {
   AgentPipelineRun,
+  DispatchRegionId,
   AreaAggregate,
   AuditLogEntry,
   AuditLogFilter,
@@ -20,10 +21,12 @@ import type {
   ConsumptionSeries,
   ConsumptionView,
   CsvValidationReport,
+  DelegationDetail,
   DemoUser,
   DemoUserId,
   FaultScenario,
   FaultScenarioId,
+  GovernorateDetail,
   GridSnapshot,
   HouseId,
   ImportedDataset,
@@ -31,11 +34,14 @@ import type {
   IncidentFilter,
   IncidentId,
   MonthlyEnergyReport,
+  NationalOverview,
   NewClientRequestInput,
   NodeId,
   NodeSearchResult,
+  RegionDetail,
   RegionalStatus,
   RequestUpdateInput,
+  SectorStreetView,
   ServiceHealth,
   SolarAdvisorEstimate,
   SolarAdvisorInput,
@@ -83,6 +89,13 @@ export interface IDataService {
   searchNodes(query: string, limit: number): Promise<readonly NodeSearchResult[]>;
   getAreaAggregate(nodeId: NodeId): Promise<AreaAggregate>;
   getCapacitySeries(scopeNodeId: NodeId, range: CapacityRange): Promise<CapacitySeries>;
+
+  /* Grid map tiers (national → dispatch region → governorate → delegation → sector street view). Lazy, one tier per call. */
+  getNationalOverview(): Promise<NationalOverview>;
+  getRegionDetail(regionId: DispatchRegionId): Promise<RegionDetail>;
+  getGovernorateDetail(governorateId: NodeId): Promise<GovernorateDetail>;
+  getDelegationDetail(delegationId: NodeId): Promise<DelegationDetail>;
+  getSectorStreetView(sectorId: NodeId): Promise<SectorStreetView>;
 
   /* Client portal */
   getRegionalStatus(regionId: NodeId): Promise<RegionalStatus>;

@@ -118,6 +118,7 @@ export function GridPage({ navigate, focusParam }: PageProps & { readonly focusP
                     selectedHouseId={houseId}
                     onFocus={setFocusId}
                     onOpenHouse={setHouseId}
+                    onCloseHouse={() => setHouseId(null)}
                     onLocate={onLocate}
                     viewSwitch={viewSwitch}
                     search={<GridSearch onSelect={onSearch} />}
